@@ -60,7 +60,8 @@
 (defxstruct fhandle ()
   (export-number :uint64)
   (file-id       :uint64)
-  (unused        (:array :octet 8)))
+  (unused-1      :uint64)
+  (unused-2      :uint64))
 
 (defxstruct timeval ()
   (seconds  :uint32)

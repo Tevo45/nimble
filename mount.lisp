@@ -1,13 +1,12 @@
 ;;;;
 
 (defpackage :gone/mount
-  (:use :cl :alexandria :serapeum)
+  (:use :gone/prelude :gone/exports)
   (:import-from :frpc #:defprogram #:defrpc
                 #:defxenum #:defxtype* #:defxstruct #:defxunion
                 #:make-xunion)
   (:import-from :trivial-indent)
-  (:import-from :gone/nfs #:FHSIZE #:fhandle)
-  (:import-from :gone/exports #:path->export #:exported-paths #:export-base #:intern-path))
+  (:import-from :gone/nfs #:FHSIZE #:fhandle #:make-fhandle))
 
 (in-package :gone/mount)
 
@@ -18,8 +17,12 @@
 (defconstant MNTPATHLEN 1024)
 (defconstant MNTNAMLEN 255)
 
-(defxunion fhstatus (uint32)
-  (0 fhandle)
+(defxenum mount-status
+  (:mount-ok 0)
+  (:no-such-export 2))
+
+(defxunion fhstatus (mount-status)
+  (:mount-ok fhandle)
   (otherwise :void))
 
 (defxtype* dirpath () :string)
@@ -27,16 +30,21 @@
 (defxtype* name () :string)
 
 (defrpc MOUNTPROC_NULL 0 :void :void
-  (:program mount 3)
+  (:program mount 1)
   (:handler (constantly nil)))
 
 (defrpc MOUNTPROC_MNT 1 dirpath fhstatus
-  (:program mount 3)
+  (:program mount 1)
   (:handler
    (lambda (path)
-     (if-let (export (path->export path))
-       (make-xunion 0 (intern-path export (export-base export)))
-       (make-xunion 2 nil)))))
+     (handler-case
+         (let* ((export (path->export path))
+                (file-id (intern-path export (export-base export))))
+           (make-xunion :mount-ok (make-fhandle
+                                   :export-number (export-id export)
+                                   :file-id file-id)))
+       (no-such-export ()
+         (make-xunion :no-such-export nil))))))
 
 (defxstruct mountlist-entry ()
   (hostname  name)
@@ -47,15 +55,15 @@
   (:optional mountlist-entry))
 
 (defrpc MOUNTPROC_DUMP 2 :void mountlist
-  (:program mount 3)
+  (:program mount 1)
   (:handler (constantly nil)))
 
 (defrpc MOUNTPROC_UMNT 3 dirpath :void
-  (:program mount 3)
+  (:program mount 1)
   (:handler (constantly nil)))
 
 (defrpc MOUNTPROC_UMNTALL 4 :void :void
-  (:program mount 3)
+  (:program mount 1)
   (:handler (constantly nil)))
 
 (defxstruct group-entry ()
@@ -74,7 +82,7 @@
   (:optional export-entry))
 
 (defrpc MOUNTPROC_EXPORT 5 :void exportlist
-  (:program mount 3)
+  (:program mount 1)
   (:handler
    (lambda (void)
      (declare (ignore void))

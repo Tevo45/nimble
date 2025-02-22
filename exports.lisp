@@ -42,7 +42,7 @@
     (incf current-file-id)))
 
 (defmethod intern-path ((self exported-tree) path)
-  (with-slots (path->file-id file-id->path) path
+  (with-slots (path->file-id file-id->path) self
     (ensure2 (gethash path path->file-id)
       (lret ((id (next-file-id self)))
         (setf (gethash id file-id->path) path)))))
