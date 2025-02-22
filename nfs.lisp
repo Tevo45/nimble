@@ -1,9 +1,10 @@
 ;;;;
 
 (defpackage :gone/nfs
-  (:use :cl :alexandria :serapeum :gone/filesystem)
+  (:use :gone/prelude :gone/exports)
   (:import-from :frpc #:defprogram #:defrpc
-                #:defxenum #:defxtype* #:defxstruct #:defxunion)
+                #:defxenum #:defxtype* #:defxstruct #:defxunion
+                #:make-xunion)
   (:import-from :trivial-indent))
 
 (in-package :gone/nfs)
@@ -52,8 +53,14 @@
   (:NFCHR 4)
   (:NFLNK 5))
 
+#+nil
 (defxtype* fhandle ()
   (:array :octet FHSIZE))
+
+(defxstruct fhandle ()
+  (export-number :uint64)
+  (file-id       :uint64)
+  (unused        (:array :octet 8)))
 
 (defxstruct timeval ()
   (seconds  :uint32)
@@ -104,6 +111,42 @@
 
 
 
+(defun resolve-fhandle (fhandle)
+  (let* ((export (~> fhandle fhandle-export-number id->export))
+         (file   (lookup-file-id export (fhandle-file-id fhandle))))
+    (values export file)))
+
+(defun resolve-attributes (export file)
+  ;; TODO
+  (make-fattr
+   :type (if (is-directory-p file) :NFREG :NFDIR)
+   :mode #o777
+   :nlink 0
+   :uid 0
+   :gid 0
+   :size 0
+   :blocksize 0
+   :rdev 0
+   :blocks 0
+   :fsid (export-id export)
+   :fileid (intern-path export file)
+   :atime (make-timeval :seconds 0 :useconds 0)
+   :mtime (make-timeval :seconds 0 :useconds 0)
+   :ctime (make-timeval :seconds 0 :useconds 0)))
+
+(defun call-with-error-mapping (thunk)
+  (handler-case (funcall thunk)
+    ((or no-such-export no-such-file) ()
+      (make-xunion :NFSERR_STALE nil))
+    (file-not-found ()
+      (make-xunion :NFSERR_NOENT nil))
+    (not-a-directory ()
+      (make-xunion :NFSERR_NOTDIR nil))))
+
+(defmacro with-error-mapping (&body body)
+  (with-thunk (body)
+    `(call-with-error-mapping ,body)))
+
 (defrpc NFSPROC_NULL 0 :void :void
   (:program nfs 2)
   (:handler (constantly nil)))
@@ -119,7 +162,18 @@
   (:handler (constantly nil)))
 
 (defrpc NFSPROC_LOOKUP 4 diropargs diropres
-  (:program nfs 2))
+  (:program nfs 2)
+  (:handler
+   (lambda (diropargs)
+     (with-error-mapping
+       (multiple-value-bind (export file) (resolve-fhandle (diropargs-dir diropargs))
+         (let ((file (~>> (diropargs-name diropargs)
+                          (lookup file)
+                          (intern-path export))))
+           (~>> (make-diropres-ok
+                 :file file
+                 :attributes (resolve-attributes export file))
+                (make-xunion :NFS_OK))))))))
 
 (defrpc NFSPROC_READLINK 5 fhandle readlinkres
   (:program nfs 2))
@@ -134,10 +188,9 @@
   (:program nfs 2)
   (:handler
    (lambda (readargs)
-     (with-slots (file offset count) readargs
-       (if-let ((tree (wire-array->tree file)))
-         ()
-         (make))))))
+     (with-error-mapping
+       (multiple-value-bind (export file) (resolve-fhandle (readargs-file readargs))
+         (error "Not implemented."))))))
 
 (defrpc NFSPROC_WRITECACHE 7 :void :void
   (:program nfs 2)

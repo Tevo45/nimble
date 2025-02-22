@@ -6,7 +6,8 @@
                 #:defxenum #:defxtype* #:defxstruct #:defxunion
                 #:make-xunion)
   (:import-from :trivial-indent)
-  (:import-from :gone/filesystem #:mount-at #:mounts))
+  (:import-from :gone/nfs #:FHSIZE #:fhandle)
+  (:import-from :gone/exports #:path->export #:exported-paths #:export-base #:intern-path))
 
 (in-package :gone/mount)
 
@@ -16,10 +17,6 @@
 
 (defconstant MNTPATHLEN 1024)
 (defconstant MNTNAMLEN 255)
-(defconstant FHSIZE 32)
-
-(defxtype* fhandle ()
-  (:array :octet FHSIZE))
 
 (defxunion fhstatus (uint32)
   (0 fhandle)
@@ -37,8 +34,8 @@
   (:program mount 3)
   (:handler
    (lambda (path)
-     (if-let (tree (mount-at path))
-       (make-xunion 0 (~> tree tree->file-handle file-handle->wire-array))
+     (if-let (export (path->export path))
+       (make-xunion 0 (intern-path export (export-base export)))
        (make-xunion 2 nil)))))
 
 (defxstruct mountlist-entry ()
@@ -81,6 +78,6 @@
   (:handler
    (lambda (void)
      (declare (ignore void))
-     (reduce (lambda (next mount)
-               (make-export-entry :filesys mount :next next))
-             (mounts) :initial-value nil))))
+     (reduce (lambda (next export)
+               (make-export-entry :filesys export :next next))
+             (exported-paths) :initial-value nil))))
