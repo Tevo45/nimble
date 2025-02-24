@@ -5,7 +5,7 @@
            #:export-base #:intern-path #:no-such-export
            #:no-such-file #:lookup-file-id
            #:lookup #:file-not-found #:not-a-directory #:not-a-file
-           #:is-directory-p)
+           #:is-directory-p #:children #:file-name)
   (:use :gone/prelude))
 
 (in-package :gone/exports)
@@ -103,8 +103,8 @@
                (format stream "Not a file: ~a" pathname)))))
 
 (defun is-directory-p (pathname)
-  (lret ((pathname (or (probe-file pathname)
-                       (error 'file-not-found :pathname pathname))))
+  (let ((pathname (or (probe-file pathname)
+                      (error 'file-not-found :pathname pathname))))
     (unless (pathname-name pathname)
       pathname)))
 
@@ -117,4 +117,21 @@
 
 (defmethod lookup ((directory pathname) child)
   (let ((directory (as-directory directory)))
-    (canonicalize (merge-pathnames directory child))))
+    (canonicalize (merge-pathnames directory (uiop:parse-native-namestring child)))))
+
+(defmethod children ((directory pathname) &key count skip)
+  (let* ((directory (as-directory directory))
+         ;; Is the ordering deterministic?
+         (children (directory (merge-pathnames
+                               (make-pathname :name :wild :type :wild :version :wild)
+                               directory)
+                              ;; SBCL-only?
+                              :resolve-symlinks nil))
+         (children (if skip (drop skip children) children))
+         (children (if count (take count children) children)))
+    children))
+
+(defmethod file-name ((file pathname))
+  (if (pathname-name file)
+      (file-namestring file)
+      (last-elt (pathname-directory file))))

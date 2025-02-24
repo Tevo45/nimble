@@ -5,7 +5,8 @@
   (:import-from :frpc #:defprogram #:defrpc
                 #:defxenum #:defxtype* #:defxstruct #:defxunion
                 #:make-xunion)
-  (:import-from :trivial-indent))
+  (:import-from :trivial-indent)
+  (:import-from :dissect))
 
 (in-package :gone/nfs)
 
@@ -24,6 +25,13 @@
 (defconstant MAXNAMELEN 255)
 (defconstant COOKIESIZE 4)
 (defconstant FHSIZE 32)
+
+;; this seems to be missing from the RFC, but is defined by https://pubs.opengroup.org/onlinepubs/009629799/chap7.htm
+#+nil
+(defxtype* nfscookie ()
+  (:array :octet COOKIESIZE))
+
+(defxtype* nfscookie () :uint32)
 
 (defxenum stat
   (:NFS_OK 0)
@@ -115,45 +123,102 @@
 (defun resolve-fhandle (fhandle)
   (let* ((export (~> fhandle fhandle-export-number id->export))
          (file   (lookup-file-id export (fhandle-file-id fhandle))))
+    (verbose "   -> ~a:~a~%" export file)
     (values export file)))
 
 (defun resolve-attributes (export file)
   ;; TODO
   (make-fattr
-   :type (if (is-directory-p file) :NFREG :NFDIR)
+   :type (if (is-directory-p file) :NFDIR :NFREG)
    :mode #o777
-   :nlink 0
+   :nlink 1
    :uid 0
    :gid 0
-   :size 0
-   :blocksize 0
+   :size 1
+   :blocksize 512
    :rdev 0
-   :blocks 0
+   :blocks 1
    :fsid (export-id export)
    :fileid (intern-path export file)
    :atime (make-timeval :seconds 0 :useconds 0)
    :mtime (make-timeval :seconds 0 :useconds 0)
    :ctime (make-timeval :seconds 0 :useconds 0)))
 
+(defun as-fhandle (export file)
+  (make-fhandle
+   :export-number (export-id export)
+   :file-id (intern-path export file)))
+
+(defxstruct fs-statistics ()
+  (tsize  :uint32)
+  (bsize  :uint32)
+  (blocks :uint32)
+  (bfree  :uint32)
+  (bavail :uint32))
+
+(defun export-statistics (export)
+  (declare (ignore export))
+  ;; TODO
+  (make-fs-statistics
+   :tsize 512
+   :bsize (1- (expt 2 32))
+   :blocks 10
+   :bfree (1- (expt 2 31))
+   :bavail (1- (expt 2 31))))
+
 (defun call-with-error-mapping (thunk)
-  (handler-case (funcall thunk)
-    ((or no-such-export no-such-file) ()
-      (make-xunion :NFSERR_STALE nil))
-    (file-not-found ()
-      (make-xunion :NFSERR_NOENT nil))
-    (not-a-directory ()
-      (make-xunion :NFSERR_NOTDIR nil))))
+  (local
+    (defun nfs-error (error-code)
+      (lambda (&rest args)
+        (declare (ignore args))
+        (return-from call-with-error-mapping
+          (make-xunion error-code nil))))
+    
+    (handler-bind
+        (((or no-such-export no-such-file) (nfs-error :NFSERR_STALE))
+         (file-not-found                   (nfs-error :NFSERR_NOENT))
+         (not-a-directory                  (nfs-error :NFSERR_NOTDIR))
+
+         (error (lambda (e)
+                  (dissect:present e *error-output*)
+                  (return-from call-with-error-mapping
+                    (make-xunion :NFSERR_IO nil)))))
+      (funcall thunk))))
 
 (defmacro with-error-mapping (&body body)
   (with-thunk (body)
     `(call-with-error-mapping ,body)))
+
+(defparameter *verbose-output* *standard-output*)
+(defparameter *verbose* t)
+
+(defun verbose (format-string &rest args)
+  (when *verbose*
+    (apply #'format *verbose-output* format-string args)))
+
+(defun log-call (function argument)
+  (verbose "-> ~a: ~a~%" function argument))
+
+(defun log-return (function argument)
+  (verbose "<- ~a: ~a~%" function argument))
+
+(defmacro nfs-handler (name (argument) &body body)
+  `(lambda (,argument)
+     (log-call ',name ,argument)
+     (lret ((value (with-error-mapping ,@body)))
+       (log-return ',name value))))
 
 (defrpc NFSPROC_NULL 0 :void :void
   (:program nfs 2)
   (:handler (constantly nil)))
 
 (defrpc NFSPROC_GETATTR 1 fhandle attrstat
-  (:program nfs 2))
+  (:program nfs 2)
+  (:handler
+   (nfs-handler GETATTR (fhandle)
+     (multiple-value-bind (export file) (resolve-fhandle fhandle)
+       (~>> (resolve-attributes export file)
+            (make-xunion :NFS_OK))))))
 
 (defrpc NFSPROC_SETATTR 2 sattrargs attrstat
   (:program nfs 2))
@@ -165,16 +230,13 @@
 (defrpc NFSPROC_LOOKUP 4 diropargs diropres
   (:program nfs 2)
   (:handler
-   (lambda (diropargs)
-     (with-error-mapping
-       (multiple-value-bind (export file) (resolve-fhandle (diropargs-dir diropargs))
-         (let ((file (~>> (diropargs-name diropargs)
-                          (lookup file)
-                          (intern-path export))))
-           (~>> (make-diropres-ok
-                 :file file
-                 :attributes (resolve-attributes export file))
-                (make-xunion :NFS_OK))))))))
+   (nfs-handler LOOKUP (diropargs)
+     (multiple-value-bind (export file) (resolve-fhandle (diropargs-dir diropargs))
+       (let ((file (lookup file (diropargs-name diropargs))))
+         (~>> (make-diropres-ok
+               :file (as-fhandle export file)
+               :attributes (resolve-attributes export file))
+              (make-xunion :NFS_OK)))))))
 
 (defrpc NFSPROC_READLINK 5 fhandle readlinkres
   (:program nfs 2))
@@ -188,10 +250,9 @@
 (defrpc NFSPROC_READ 6 readargs readres
   (:program nfs 2)
   (:handler
-   (lambda (readargs)
-     (with-error-mapping
-       (multiple-value-bind (export file) (resolve-fhandle (readargs-file readargs))
-         (error "Not implemented."))))))
+   (nfs-handler READ (readargs)
+     (multiple-value-bind (export file) (resolve-fhandle (readargs-file readargs))
+       (error "Not implemented.")))))
 
 (defrpc NFSPROC_WRITECACHE 7 :void :void
   (:program nfs 2)
@@ -221,8 +282,59 @@
 (defrpc NFSPROC_RMDIR 15 diropargs stat
   (:program nfs 2))
 
+(defxstruct entry-node ()
+  (fileid    :uint32)
+  (name      filename)
+  (cookie    nfscookie)
+  (nextentry entry))
+
+(defxtype* entry ()
+  (:optional entry-node))
+
+(defxstruct readdirres-ok ()
+  (entries entry)
+  (eof     :boolean))
+
+(defxunion readdirres (stat)
+  (:NFS_OK readdirres-ok)
+  (otherwise :void))
+
+(defxstruct readdirargs ()
+  (dir    fhandle)
+  (cookie nfscookie)
+  (count  :uint32))
+
 (defrpc NFSPROC_READDIR 16 readdirargs readdirres
-  (:program nfs 2))
+  (:program nfs 2)
+  (:handler
+   (nfs-handler READDIR (readdirargs)
+     (with-slots (dir cookie count) readdirargs
+       (multiple-value-bind (export file) (resolve-fhandle dir)
+         (let* ((entries (children file :skip cookie :count count))
+                (length (length entries))
+                (1st-cookie (1+ cookie))
+                (enumerated (mapcar #'list (iota length :start 1st-cookie) entries)))
+           (make-xunion
+            :NFS_OK
+            (if entries
+                (make-readdirres-ok
+                 :entries (reduce (lambda (next entry)
+                                    (destructuring-bind (cookie entry) entry
+                                      (make-entry-node
+                                       :fileid (intern-path export entry)
+                                       :name (file-name entry)
+                                       :cookie cookie
+                                       :nextentry next)))
+                                  (nreverse enumerated)
+                                  :initial-value nil))
+                (make-readdirres-ok :entries nil :eof t)))))))))
+
+(defxunion statfsres (stat)
+  (:NFS_OK fs-statistics)
+  (otherwise :void))
 
 (defrpc NFSPROC_STATFS 17 fhandle statfsres
-  (:program nfs 2))
+  (:program nfs 2)
+  (:handler
+   (nfs-handler STATFS (fhandle)
+     (~>> fhandle resolve-fhandle export-statistics (make-xunion :NFS_OK)))))
