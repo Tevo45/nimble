@@ -12,7 +12,7 @@
 
 
 
-(defvar *current-id* -1)
+(defvar *current-id* 0)
 
 (defparameter +maximum-id+ (- (expt 2 64) 1))
 
@@ -30,7 +30,7 @@
 
    (path->file-id :initform (make-hash-table :test #'equal))
    (file-id->path :initform (make-hash-table :test #'eql))
-   (current-file-id :initform -1)))
+   (current-file-id :initform 0)))
 
 (defmethod initialize-instance :after ((self exported-tree) &key)
   (with-slots (path id) self
