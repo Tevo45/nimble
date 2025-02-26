@@ -123,7 +123,7 @@
 (defun resolve-fhandle (fhandle)
   (let* ((export (~> fhandle fhandle-export-number id->export))
          (file   (lookup-file-id export (fhandle-file-id fhandle))))
-    (verbose "   -> ~a:~a~%" export file)
+    (verbose "   -> referring to ~a:~a~%" export file)
     (values export file)))
 
 (defun resolve-attributes (export file)
@@ -194,13 +194,16 @@
 
 (defun verbose (format-string &rest args)
   (when *verbose*
-    (apply #'format *verbose-output* format-string args)))
+    (let ((*print-lines* 24)
+          (*print-right-margin* 80)
+          (*print-miser-width* 40))
+      (apply #'format *verbose-output* format-string args))))
 
 (defun log-call (function argument)
   (verbose "-> ~a: ~a~%" function argument))
 
 (defun log-return (function argument)
-  (verbose "<- ~a: ~a~%" function argument))
+  (verbose "<- ~a: ~a~%~%" function argument))
 
 (defmacro nfs-handler (name (argument) &body body)
   `(lambda (,argument)
