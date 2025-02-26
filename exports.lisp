@@ -2,7 +2,7 @@
 
 (defpackage :gone/exports
   (:export #:export-tree #:path->export #:id->export #:exported-paths #:export-id
-           #:export-base #:intern-path #:no-such-export
+           #:export-base #:intern-path #:no-such-export #:delete-export
            #:no-such-file #:lookup-file-id
            #:lookup #:file-not-found #:not-a-directory #:not-a-file
            #:is-directory-p #:children #:file-name)
@@ -78,6 +78,11 @@
 (defun id->export (id)
   (or (gethash id *id->export*)
       (error 'no-such-export :key-type :id :key-value id)))
+
+(defun delete-export (path)
+  (when-let (export (path->export path))
+    (remhash path *path->export*)
+    (remhash (export-id export) *id->export*)))
 
 (defun exported-paths ()
   (hash-table-keys *path->export*))
