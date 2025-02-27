@@ -5,7 +5,8 @@
            #:export-base #:intern-path #:no-such-export #:delete-export
            #:no-such-file #:lookup-file-id
            #:lookup #:file-not-found #:not-a-directory #:not-a-file
-           #:is-directory-p #:children #:file-name #:read-chunk #:apparent-size)
+           #:is-directory-p #:children #:file-name #:read-chunk #:apparent-size
+           #:create-file)
   (:use :gone/prelude))
 
 (in-package :gone/exports)
@@ -155,3 +156,9 @@
 
 (defmethod apparent-size ((file pathname))
   (trivial-file-size:file-size-in-octets file))
+
+(defmethod create-file ((parent pathname) name)
+  (let* ((parent (as-directory parent))
+         (file (merge-pathnames parent (uiop:parse-native-namestring name))))
+    (with-open-file (s file :if-does-not-exist :create)
+      file)))

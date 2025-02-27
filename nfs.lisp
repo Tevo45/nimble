@@ -307,8 +307,22 @@
 (defrpc NFSPROC_WRITE 8 writeargs attrstat
   (:program nfs 2))
 
+(defxstruct createargs ()
+  (where      diropargs)
+  (attributes sattr))
+
 (defrpc NFSPROC_CREATE 9 createargs diropres
-  (:program nfs 2))
+  (:program nfs 2)
+  (:handler
+   (nfs-handler CREATE (createargs)
+     (with-slots (dir name) (createargs-where createargs)
+       (multiple-value-bind (export directory) (resolve-fhandle dir)
+         (let ((file (create-file directory name)))
+           ;; TODO honor attributes
+           (~>> (make-diropres-ok
+                 :file (as-fhandle export file)
+                 :attributes (resolve-attributes export file))
+                (make-xunion :NFS_OK))))))))
 
 (defrpc NFSPROC_REMOVE 10 diropargs stat
   (:program nfs 2))
