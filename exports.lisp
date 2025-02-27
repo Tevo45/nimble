@@ -6,7 +6,8 @@
            #:no-such-file #:lookup-file-id
            #:lookup #:file-not-found #:not-a-directory #:not-a-file
            #:is-directory-p #:children #:file-name #:read-chunk #:apparent-size
-           #:create-file #:create-directory #:remove-file #:remove-directory)
+           #:create-file #:create-directory #:remove-file #:remove-directory
+           #:child-of #:rename)
   (:use :gone/prelude))
 
 (in-package :gone/exports)
@@ -138,7 +139,7 @@
       (error 'file-exists :pathname pathname)
       pathname))
 
-(defun child-of (parent child)
+(defmethod child-of ((parent pathname) child)
   (merge-pathnames (as-directory parent) (uiop:parse-native-namestring child)))
 
 (defmethod lookup ((directory pathname) child)
@@ -193,3 +194,6 @@
        (child-of parent)
        (as-directory)
        (uiop:delete-empty-directory)))
+
+(defmethod rename ((from pathname) (to pathname))
+  (rename-file from to))

@@ -340,8 +340,23 @@
    (nfs-handler REMOVE (diropargs)
      (remove-entry diropargs #'remove-file))))
 
+(defxstruct renameargs ()
+  (from diropargs)
+  (to   diropargs))
+
 (defrpc NFSPROC_RENAME 11 renameargs stat
-  (:program nfs 2))
+  (:program nfs 2)
+  (:handler
+   (nfs-handler RENAME (renameargs)
+     (with-slots (from to) renameargs
+       (multiple-value-bind (from-export from-dir) (resolve-fhandle (diropargs-dir from))
+         (declare (ignore from-export))
+         (multiple-value-bind (to-export to-dir) (resolve-fhandle (diropargs-dir to))
+           (declare (ignore to-export))
+           (rename
+            (lookup from-dir (diropargs-name from))
+            (child-of to-dir (diropargs-name to)))
+           :NFS_OK))))))
 
 (defrpc NFSPROC_LINK 12 linkargs stat
   (:program nfs 2))
