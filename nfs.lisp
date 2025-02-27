@@ -327,8 +327,18 @@
    (nfs-handler CREATE (createargs)
      (create-entry createargs #'create-file))))
 
+(defun remove-entry (diropargs function)
+  (with-slots (dir name) diropargs
+    (multiple-value-bind (export directory) (resolve-fhandle dir)
+      (declare (ignore export))
+      (funcall function directory name)
+      :NFS_OK)))
+
 (defrpc NFSPROC_REMOVE 10 diropargs stat
-  (:program nfs 2))
+  (:program nfs 2)
+  (:handler
+   (nfs-handler REMOVE (diropargs)
+     (remove-entry diropargs #'remove-file))))
 
 (defrpc NFSPROC_RENAME 11 renameargs stat
   (:program nfs 2))
@@ -346,7 +356,10 @@
      (create-entry createargs #'create-directory))))
 
 (defrpc NFSPROC_RMDIR 15 diropargs stat
-  (:program nfs 2))
+  (:program nfs 2)
+  (:handler
+   (nfs-handler RMDIR (diropargs)
+     (remove-entry diropargs #'remove-directory))))
 
 (defxstruct entry-node ()
   (fileid    :uint32)

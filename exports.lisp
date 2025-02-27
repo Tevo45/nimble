@@ -6,7 +6,7 @@
            #:no-such-file #:lookup-file-id
            #:lookup #:file-not-found #:not-a-directory #:not-a-file
            #:is-directory-p #:children #:file-name #:read-chunk #:apparent-size
-           #:create-file #:create-directory)
+           #:create-file #:create-directory #:remove-file #:remove-directory)
   (:use :gone/prelude))
 
 (in-package :gone/exports)
@@ -138,9 +138,11 @@
       (error 'file-exists :pathname pathname)
       pathname))
 
+(defun child-of (parent child)
+  (merge-pathnames (as-directory parent) (uiop:parse-native-namestring child)))
+
 (defmethod lookup ((directory pathname) child)
-  (let ((directory (as-directory directory)))
-    (canonicalize (merge-pathnames directory (uiop:parse-native-namestring child)))))
+  (canonicalize (child-of directory child)))
 
 (defmethod children ((directory pathname) &key count skip)
   (let* ((directory (as-directory directory))
@@ -169,8 +171,7 @@
   (trivial-file-size:file-size-in-octets file))
 
 (defmethod create-file ((parent pathname) name)
-  (let* ((parent (as-directory parent))
-         (file (merge-pathnames parent (uiop:parse-native-namestring name))))
+  (let ((file (child-of parent name)))
     (with-open-file (s file :if-does-not-exist :create)
       file)))
 
@@ -180,3 +181,15 @@
     (merge-pathnames
      (make-pathname :directory (list :relative name))
      (as-directory parent)))))
+
+(defmethod remove-file ((parent pathname) name)
+  (~>> name
+       (child-of parent)
+       (as-file)
+       (delete-file)))
+
+(defmethod remove-directory ((parent pathname) name)
+  (~>> name
+       (child-of parent)
+       (as-directory)
+       (uiop:delete-empty-directory)))
