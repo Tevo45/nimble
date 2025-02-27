@@ -166,6 +166,8 @@
    :bfree (1- (expt 2 31))
    :bavail (1- (expt 2 31))))
 
+(defvar *debug* t)
+
 (defun call-with-error-mapping (thunk)
   (local
     (defun nfs-error (error-code)
@@ -178,9 +180,13 @@
         (((or no-such-export no-such-file) (nfs-error :NFSERR_STALE))
          (file-not-found                   (nfs-error :NFSERR_NOENT))
          (not-a-directory                  (nfs-error :NFSERR_NOTDIR))
+         (not-a-file                       (nfs-error :NFSERR_ISDIR))
 
          (error (lambda (e)
-                  (dissect:present e *error-output*)
+                  (with-simple-restart (continue "Report NFSERR_IO and continue.")
+                    (if *debug*
+                        (invoke-debugger e)
+                        (dissect:present e *error-output*)))
                   (return-from call-with-error-mapping
                     (make-xunion :NFSERR_IO nil)))))
       (funcall thunk))))
