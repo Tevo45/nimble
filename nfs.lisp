@@ -193,13 +193,18 @@
 
 (defvar *debug* t)
 
-(defun call-with-error-mapping (thunk)
+(deftype error-kind ()
+  `(member :union :error-code))
+
+(defun call-with-error-mapping (kind thunk)
   (local
     (defun nfs-error (error-code)
       (lambda (&rest args)
         (declare (ignore args))
         (return-from call-with-error-mapping
-          (make-xunion error-code nil))))
+          (ecase-of error-kind kind
+            (:union (make-xunion error-code nil))
+            (:error-code error-code)))))
     
     (handler-bind
         (((or no-such-export no-such-file) (nfs-error :NFSERR_STALE))
@@ -216,9 +221,9 @@
                     (make-xunion :NFSERR_IO nil)))))
       (funcall thunk))))
 
-(defmacro with-error-mapping (&body body)
+(defmacro with-error-mapping ((&optional (kind :union)) &body body)
   (with-thunk (body)
-    `(call-with-error-mapping ,body)))
+    `(call-with-error-mapping ',kind ,body)))
 
 (defparameter *verbose-output* *standard-output*)
 (defparameter *verbose* t)
@@ -237,10 +242,11 @@
   (verbose "<- ~a: ~a~%~%" function argument))
 
 (defmacro nfs-handler (name (argument) &body body)
-  `(lambda (,argument)
-     (log-call ',name ,argument)
-     (lret ((value (with-error-mapping ,@body)))
-       (log-return ',name value))))
+  (destructuring-bind (name &optional (kind :union)) (ensure-list name)
+    `(lambda (,argument)
+       (log-call ',name ,argument)
+       (lret ((value (with-error-mapping (,kind) ,@body)))
+         (log-return ',name value)))))
 
 (defrpc NFSPROC_NULL 0 :void :void
   (:program nfs 2)
@@ -337,7 +343,7 @@
 (defrpc NFSPROC_REMOVE 10 diropargs stat
   (:program nfs 2)
   (:handler
-   (nfs-handler REMOVE (diropargs)
+   (nfs-handler (REMOVE :error-code) (diropargs)
      (remove-entry diropargs #'remove-file))))
 
 (defxstruct renameargs ()
@@ -347,7 +353,7 @@
 (defrpc NFSPROC_RENAME 11 renameargs stat
   (:program nfs 2)
   (:handler
-   (nfs-handler RENAME (renameargs)
+   (nfs-handler (RENAME :error-code) (renameargs)
      (with-slots (from to) renameargs
        (multiple-value-bind (from-export from-dir) (resolve-fhandle (diropargs-dir from))
          (declare (ignore from-export))
@@ -373,7 +379,7 @@
 (defrpc NFSPROC_RMDIR 15 diropargs stat
   (:program nfs 2)
   (:handler
-   (nfs-handler RMDIR (diropargs)
+   (nfs-handler (RMDIR :error-code) (diropargs)
      (remove-entry diropargs #'remove-directory))))
 
 (defxstruct entry-node ()
