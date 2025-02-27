@@ -6,7 +6,7 @@
            #:no-such-file #:lookup-file-id
            #:lookup #:file-not-found #:not-a-directory #:not-a-file
            #:is-directory-p #:children #:file-name #:read-chunk #:apparent-size
-           #:create-file)
+           #:create-file #:create-directory)
   (:use :gone/prelude))
 
 (in-package :gone/exports)
@@ -127,6 +127,17 @@
 (defun as-file (pathname)
   (or (is-file-p pathname) (error 'not-a-file :pathname pathname)))
 
+(define-condition file-exists ()
+  ((pathname :initarg :pathname))
+  (:report (lambda (self stream)
+             (with-slots (pathname) self
+               (format stream "File exists: ~a" pathname)))))
+
+(defun as-non-file (pathname)
+  (if (and (probe-file pathname) (is-file-p pathname))
+      (error 'file-exists :pathname pathname)
+      pathname))
+
 (defmethod lookup ((directory pathname) child)
   (let ((directory (as-directory directory)))
     (canonicalize (merge-pathnames directory (uiop:parse-native-namestring child)))))
@@ -162,3 +173,10 @@
          (file (merge-pathnames parent (uiop:parse-native-namestring name))))
     (with-open-file (s file :if-does-not-exist :create)
       file)))
+
+(defmethod create-directory ((parent pathname) name)
+  (ensure-directories-exist
+   (as-non-file
+    (merge-pathnames
+     (make-pathname :directory (list :relative name))
+     (as-directory parent)))))

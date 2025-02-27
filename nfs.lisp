@@ -311,18 +311,21 @@
   (where      diropargs)
   (attributes sattr))
 
+(defun create-entry (createargs constructor)
+  (with-slots (dir name) (createargs-where createargs)
+    (multiple-value-bind (export directory) (resolve-fhandle dir)
+      (let ((entry (funcall constructor directory name)))
+        ;; TODO honor attributes
+        (~>> (make-diropres-ok
+              :file (as-fhandle export entry)
+              :attributes (resolve-attributes export entry))
+             (make-xunion :NFS_OK))))))
+
 (defrpc NFSPROC_CREATE 9 createargs diropres
   (:program nfs 2)
   (:handler
    (nfs-handler CREATE (createargs)
-     (with-slots (dir name) (createargs-where createargs)
-       (multiple-value-bind (export directory) (resolve-fhandle dir)
-         (let ((file (create-file directory name)))
-           ;; TODO honor attributes
-           (~>> (make-diropres-ok
-                 :file (as-fhandle export file)
-                 :attributes (resolve-attributes export file))
-                (make-xunion :NFS_OK))))))))
+     (create-entry createargs #'create-file))))
 
 (defrpc NFSPROC_REMOVE 10 diropargs stat
   (:program nfs 2))
@@ -337,7 +340,10 @@
   (:program nfs 2))
 
 (defrpc NFSPROC_MKDIR 14 createargs diropres
-  (:program nfs 2))
+  (:program nfs 2)
+  (:handler
+   (nfs-handler MKDIR (createargs)
+     (create-entry createargs #'create-directory))))
 
 (defrpc NFSPROC_RMDIR 15 diropargs stat
   (:program nfs 2))
