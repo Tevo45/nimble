@@ -5,7 +5,7 @@
            #:export-base #:intern-path #:no-such-export #:delete-export
            #:no-such-file #:lookup-file-id
            #:lookup #:file-not-found #:not-a-directory #:not-a-file
-           #:is-directory-p #:children #:file-name)
+           #:is-directory-p #:children #:file-name #:read-chunk #:apparent-size)
   (:use :gone/prelude))
 
 (in-package :gone/exports)
@@ -107,18 +107,24 @@
              (with-slots (pathname) self
                (format stream "Not a file: ~a" pathname)))))
 
+(defun canonicalize (pathname)
+  (or (probe-file pathname)
+      (error 'file-not-found :pathname pathname)))
+
 (defun is-directory-p (pathname)
-  (let ((pathname (or (probe-file pathname)
-                      (error 'file-not-found :pathname pathname))))
+  (let ((pathname (canonicalize pathname)))
     (unless (pathname-name pathname)
       pathname)))
 
 (defun as-directory (pathname)
   (or (is-directory-p pathname) (error 'not-a-directory :pathname pathname)))
 
-(defun canonicalize (pathname)
-  (or (probe-file pathname)
-      (error 'file-not-found :pathname pathname)))
+(defun is-file-p (pathname)
+  (unless (is-directory-p pathname)
+    pathname))
+
+(defun as-file (pathname)
+  (or (is-file-p pathname) (error 'not-a-file :pathname pathname)))
 
 (defmethod lookup ((directory pathname) child)
   (let ((directory (as-directory directory)))
@@ -140,3 +146,12 @@
   (if (pathname-name file)
       (file-namestring file)
       (last-elt (pathname-directory file))))
+
+(defmethod read-chunk ((file pathname) offset size)
+  (with-open-file (stream (as-file file) :element-type 'octet)
+    (lret ((data (make-array size :element-type 'octet :fill-pointer t)))
+      (file-position stream offset)
+      (setf (fill-pointer data) (read-sequence data stream)))))
+
+(defmethod apparent-size ((file pathname))
+  (trivial-file-size:file-size-in-octets file))

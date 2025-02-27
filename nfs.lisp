@@ -33,6 +33,9 @@
 
 (defxtype* nfscookie () :uint32)
 
+;; this... doesn't seem to be specified anywhere?
+(defxtype* nfsdata () (:varray* :octet))
+
 (defxenum stat
   (:NFS_OK 0)
   (:NFSERR_PERM 1)
@@ -60,6 +63,9 @@
   (:NFBLK 3)
   (:NFCHR 4)
   (:NFLNK 5))
+
+(deftype file-type ()
+  `(member :NFNON :NFREG :NFDIR :NFBLK :NFCHR :NFLNK))
 
 #+nil
 (defxtype* fhandle ()
@@ -126,23 +132,42 @@
     (verbose "   -> referring to ~a:~a~%" export file)
     (values export file)))
 
+(defun file-type (file)
+  ;; TODO: we should probably at least make an effort to identify UNIX-specific file types
+  (if (is-directory-p file)
+      :NFDIR
+      :NFREG))
+
+(defun type-mode (type)
+  (ecase-of file-type type
+    (:NFDIR #o040000)
+    (:NFCHR #o020000)
+    (:NFBLK #o060000)
+    (:NFREG #o100000)
+    (:NFLNK #o120000)
+    (:NFNON #o140000)))
+
+(defparameter *fake-block-size* 512) ; maybe we should make an effort to expose the real size instead?
+
 (defun resolve-attributes (export file)
   ;; TODO
-  (make-fattr
-   :type (if (is-directory-p file) :NFDIR :NFREG)
-   :mode #o777
-   :nlink 1
-   :uid 0
-   :gid 0
-   :size 1
-   :blocksize 512
-   :rdev 0
-   :blocks 1
-   :fsid (export-id export)
-   :fileid (intern-path export file)
-   :atime (make-timeval :seconds 0 :useconds 0)
-   :mtime (make-timeval :seconds 0 :useconds 0)
-   :ctime (make-timeval :seconds 0 :useconds 0)))
+  (let ((type (file-type file))
+        (size (apparent-size file)))
+    (make-fattr
+     :type type
+     :mode (+ #o777 (type-mode type))
+     :nlink 1
+     :uid 1000
+     :gid 1000
+     :size size
+     :blocksize *fake-block-size*
+     :rdev 0
+     :blocks (ceiling (/ size *fake-block-size*))
+     :fsid (export-id export)
+     :fileid (intern-path export file)
+     :atime (make-timeval :seconds 0 :useconds 0)
+     :mtime (make-timeval :seconds 0 :useconds 0)
+     :ctime (make-timeval :seconds 0 :useconds 0))))
 
 (defun as-fhandle (export file)
   (make-fhandle
@@ -256,12 +281,24 @@
   (count      :uint32)
   (totalcount :uint32))
 
+(defxstruct readres-ok ()
+  (attributes fattr)
+  (data       nfsdata))
+
+(defxunion readres (stat)
+  (:NFS_OK readres-ok)
+  (otherwise :void))
+
 (defrpc NFSPROC_READ 6 readargs readres
   (:program nfs 2)
   (:handler
    (nfs-handler READ (readargs)
-     (multiple-value-bind (export file) (resolve-fhandle (readargs-file readargs))
-       (error "Not implemented.")))))
+     (with-slots (file offset count) readargs
+       (multiple-value-bind (export file) (resolve-fhandle file)
+         (~>> (make-readres-ok
+               :attributes (resolve-attributes export file)
+               :data (read-chunk file offset count))
+              (make-xunion :NFS_OK)))))))
 
 (defrpc NFSPROC_WRITECACHE 7 :void :void
   (:program nfs 2)
