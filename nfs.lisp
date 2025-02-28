@@ -310,8 +310,21 @@
   (:program nfs 2)
   (:handler (constantly nil)))
 
+(defxstruct writeargs ()
+  (file        fhandle)
+  (beginoffset :uint32)
+  (offset      :uint32)
+  (totalcount  :uint32)
+  (data        nfsdata))
+
 (defrpc NFSPROC_WRITE 8 writeargs attrstat
-  (:program nfs 2))
+  (:program nfs 2)
+  (:handler
+   (nfs-handler WRITE (writeargs)
+     (with-slots (file offset data) writeargs
+       (multiple-value-bind (export file) (resolve-fhandle file)
+         (write-chunk file offset data)
+         (make-xunion :NFS_OK (resolve-attributes export file)))))))
 
 (defxstruct createargs ()
   (where      diropargs)

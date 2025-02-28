@@ -5,7 +5,7 @@
            #:export-base #:intern-path #:no-such-export #:delete-export
            #:no-such-file #:lookup-file-id
            #:lookup #:file-not-found #:not-a-directory #:not-a-file
-           #:is-directory-p #:children #:file-name #:read-chunk #:apparent-size
+           #:is-directory-p #:children #:file-name #:read-chunk #:write-chunk #:apparent-size
            #:create-file #:create-directory #:remove-file #:remove-directory
            #:child-of #:rename)
   (:use :gone/prelude))
@@ -167,6 +167,14 @@
     (lret ((data (make-array size :element-type 'octet :fill-pointer t)))
       (file-position stream offset)
       (setf (fill-pointer data) (read-sequence data stream)))))
+
+(defmethod write-chunk ((file pathname) offset data)
+  (with-open-file (stream (as-file file)
+                          :element-type 'octet
+                          :direction :output
+                          :if-exists :overwrite)
+    (file-position stream offset)
+    (write-sequence data stream)))
 
 (defmethod apparent-size ((file pathname))
   (trivial-file-size:file-size-in-octets file))
