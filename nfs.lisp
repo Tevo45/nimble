@@ -1,7 +1,7 @@
 ;;;;
 
 (defpackage :gone/nfs
-  (:use :gone/prelude :gone/exports)
+  (:use :gone/prelude :gone/exports :gone/share)
   (:import-from :frpc #:defprogram #:defrpc
                 #:defxenum #:defxtype* #:defxstruct #:defxunion
                 #:make-xunion)
@@ -134,7 +134,7 @@
 
 (defun file-type (file)
   ;; TODO: we should probably at least make an effort to identify UNIX-specific file types
-  (if (is-directory-p file)
+  (if (gone/share::is-directory-p file)
       :NFDIR
       :NFREG))
 
