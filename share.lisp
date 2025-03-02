@@ -11,6 +11,15 @@
            #:child-of #:lookup #:children
            #:create-file #:create-directory
 
+           #:timestamp
+           #:unix-seconds #:nanoseconds
+
+           #:file-type
+           
+           #:attributes
+           #:apparent-size #:file-type #:file-mode #:link-count #:owner-id #:group-id
+           #:access-time #:modification-time #:creation-time #:character-device-number
+           
            #:node
            #:node-name #:node-key #:apparent-size #:rename
            #:make-file #:make-directory
@@ -70,6 +79,26 @@
   (:method make-directory ((pointer pointer))
     (:documentation "Creates a directory at the tree position pointed to by POINTER, if one does not already exist. Returns a NODE corresponding to the created directory.")))
 
+(defprotocol timestamp (timestamp)
+  (:method unix-seconds ((timestamp timestamp)))
+  (:method nanoseconds  ((timestamp timestamp))))
+
+(deftype file-type ()
+  `(member :regular-file :symbolic-link :directory :pipe
+           :socket :character-device :block-device))
+
+(defprotocol attributes (attr)
+  (:method apparent-size ((attributes attr)))
+  (:method file-type ((attributes attr)))
+  (:method file-mode ((attributes attr)))
+  (:method link-count ((attributes attr)))
+  (:method owner-id ((attributes attr)))
+  (:method group-id ((attributes attr)))
+  (:method access-time ((attributes attr)))
+  (:method modification-time ((attributes attr)))
+  (:method creation-time ((attributes attr)))
+  (:method character-device-number ((attributes attr))))
+
 (defprotocol node (node)
   (:implements file node)
   (:implements directory node)
@@ -79,7 +108,8 @@
 
   (:method node-key ((node node)))
 
-  (:method apparent-size ((node node)))
+  (:method attributes ((node node))
+    (:documentation "Returns an ATTRIBUTES object representing the attributes of NODE."))
 
   (:method rename ((from node) to))
   (:method unlink ((node node))

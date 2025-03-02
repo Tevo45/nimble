@@ -57,13 +57,19 @@
   (:NFSERR_WFLUSH 99))
 
 (defxenum ftype
-  (:NFNON 0)
-  (:NFREG 1)
-  (:NFDIR 2)
-  (:NFBLK 3)
-  (:NFCHR 4)
-  (:NFLNK 5))
+  (:non-file         0)  ; NFNON
+  (:regular-file     1)  ; NFREG
+  (:directory        2)  ; NFDIR
+  (:block-device     3)  ; NFBLK
+  (:character-device 4)  ; NFCHR
+  (:symbolic-link    5)) ; NFLNK
 
+(defun as-ftype (file-type)
+  (case file-type
+    ((:pipe :socket) :non-file)
+    (t file-type)))
+
+#+nil
 (deftype file-type ()
   `(member :NFNON :NFREG :NFDIR :NFBLK :NFCHR :NFLNK))
 
@@ -132,12 +138,14 @@
     (verbose "   -> referring to ~a:~a~%" export file)
     (values export file)))
 
+#+nil
 (defun file-type (file)
   ;; TODO: we should probably at least make an effort to identify UNIX-specific file types
   (if (gone/share::is-directory-p file)
       :NFDIR
       :NFREG))
 
+#+nil
 (defun type-mode (type)
   (ecase-of file-type type
     (:NFDIR #o040000)
@@ -147,27 +155,32 @@
     (:NFLNK #o120000)
     (:NFNON #o140000)))
 
+(defun as-timeval (timestamp)
+  (make-timeval
+   :seconds (unix-seconds timestamp)
+   :useconds (floor (/ (nanoseconds timestamp) 1000))))
+
 (defparameter *fake-block-size* 512) ; maybe we should make an effort to expose the real size instead?
 
-(defun resolve-attributes (export file)
-  ;; TODO
-  (let ((type (file-type file))
-        (size (apparent-size file)))
+(defun resolve-attributes (export node)
+  (let* ((attr (attributes node))
+         (type (as-ftype (file-type attr)))
+         (size (apparent-size attr)))
     (make-fattr
      :type type
-     :mode (+ #o777 (type-mode type))
-     :nlink 1
-     :uid 1000
-     :gid 1000
+     :mode (file-mode attr)
+     :nlink (link-count attr)
+     :uid (owner-id attr)
+     :gid (group-id attr)
      :size size
      :blocksize *fake-block-size*
-     :rdev 0
+     :rdev (character-device-number attr)
      :blocks (ceiling (/ size *fake-block-size*))
      :fsid (export-id export)
-     :fileid (intern-node export file)
-     :atime (make-timeval :seconds 0 :useconds 0)
-     :mtime (make-timeval :seconds 0 :useconds 0)
-     :ctime (make-timeval :seconds 0 :useconds 0))))
+     :fileid (intern-node export node)
+     :atime (as-timeval (access-time attr))
+     :mtime (as-timeval (modification-time attr))
+     :ctime (as-timeval (creation-time attr)))))
 
 (defun as-fhandle (export file)
   (make-fhandle

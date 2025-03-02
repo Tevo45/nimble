@@ -2,7 +2,8 @@
 
 (defpackage :gone/native
   (:use :gone/prelude :gone/share)
-  (:import-from :protocols #:classes-implement-p))
+  (:import-from :protocols #:classes-implement-p)
+  (:import-from :osicat))
 
 (in-package :gone/native)
 
@@ -20,7 +21,7 @@
 
 
 (defclass native-node ()
-  ((pathname :initarg :pathname :reader node-key)))
+  ((pathname :initarg :pathname :initform (required-argument :pathname) :reader node-key)))
 
 (defmethod print-object ((node native-node) stream)
   (with-slots (pathname) node
@@ -53,9 +54,9 @@
     (ensure-directories-exist pathname)
     (canonicalize node)))
 
-(defmethod apparent-size ((node native-node)) ; FIXME
+(defmethod attributes ((node native-node))
   (with-slots (pathname) node
-    (trivial-file-size:file-size-in-octets pathname)))
+    (make-instance 'native-attributes :pathname pathname)))
 
 (defmethod rename ((from native-node) to) ; FIXME
   (error "Renaming to an arbitrary node class is not implemented."))
@@ -73,7 +74,6 @@
 
 
 (defclass native-file (file-mixin native-node) ())
-
 
 (defmethod read-chunk ((file native-file) offset size)
   (with-slots (pathname) file
@@ -108,7 +108,6 @@
 
 (defclass native-directory (directory-mixin native-node) ())
 
-
 (defmethod child-of ((parent native-directory) child)
   (with-slots (pathname) parent
     (~>> (uiop:parse-native-namestring child)
@@ -139,3 +138,56 @@
 
 
 (assert (classes-implement-p 'node 'native-directory))
+
+
+
+(defclass native-attributes ()
+  ((pathname :initarg :pathname :initform (required-argument :pathname))
+   (kind :reader file-type)
+   (stat)))
+
+(defmethod initialize-instance :after ((self native-attributes) &key)
+  (with-slots (pathname stat kind) self
+    (setf stat (nix:stat pathname)
+          ;; this also does a stat, but its convenient for now.
+          kind (osicat:file-kind pathname))))
+
+(defconstructor unix-time
+  (sec  (integer 0 *))
+  (nsec (integer 0 *)))
+
+(defmethod unix-seconds ((time unix-time)) (unix-time-sec time))
+(defmethod nanoseconds ((time unix-time)) (unix-time-nsec time))
+
+(assert (classes-implement-p 'timestamp 'unix-time))
+
+(defun ^unix-time (sec nsec struct)
+  (unix-time
+   (funcall sec struct)
+   (funcall nsec struct)))
+
+(defun type-from-mode (mode)
+  t)
+
+(local
+  (defmacro defaccessor (method function)
+    `(let ((function ,function))
+       (defmethod ,method ((self native-attributes))
+         (with-slots (stat) self
+           (funcall function stat)))))
+
+  (defmacro defaccessors (&body body)
+    `(progn ,@(loop for (method function) in body collect `(defaccessor ,method ,function))))
+
+  (defaccessors
+    (apparent-size           #'nix:stat-size)
+    (link-count              #'nix:stat-nlink)
+    (file-mode               #'nix:stat-mode)
+    (owner-id                #'nix:stat-uid)
+    (group-id                #'nix:stat-gid)
+    (access-time             (partial #'^unix-time #'nix:stat-atime-sec #'nix:stat-atime-nsec))
+    (modification-time       (partial #'^unix-time #'nix:stat-mtime-sec #'nix:stat-mtime-nsec))
+    (creation-time           (partial #'^unix-time #'nix:stat-ctime-sec #'nix:stat-mtime-nsec))
+    (character-device-number #'nix:stat-rdev)))
+
+(assert (classes-implement-p 'attributes 'native-attributes))
