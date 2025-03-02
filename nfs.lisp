@@ -177,23 +177,6 @@
     (verbose "   -> referring to ~a:~a~%" export file)
     (values export file)))
 
-#+nil
-(defun file-type (file)
-  ;; TODO: we should probably at least make an effort to identify UNIX-specific file types
-  (if (gone/share::is-directory-p file)
-      :NFDIR
-      :NFREG))
-
-#+nil
-(defun type-mode (type)
-  (ecase-of file-type type
-    (:NFDIR #o040000)
-    (:NFCHR #o020000)
-    (:NFBLK #o060000)
-    (:NFREG #o100000)
-    (:NFLNK #o120000)
-    (:NFNON #o140000)))
-
 (defun as-timeval (timestamp)
   (make-timeval :seconds (unix-seconds timestamp) :useconds (microseconds timestamp)))
 
@@ -231,15 +214,13 @@
   (bfree  :uint32)
   (bavail :uint32))
 
-(defun export-statistics (export)
-  (declare (ignore export))
-  ;; TODO
+(defun as-fs-statistics (stats)
   (make-fs-statistics
-   :tsize 512
-   :bsize (1- (expt 2 32))
-   :blocks 10
-   :bfree (1- (expt 2 31))
-   :bavail (1- (expt 2 31))))
+   :tsize (optimum-transfer-size stats)
+   :bsize (block-size stats)
+   :blocks (block-count stats)
+   :bfree (free-blocks stats)
+   :bavail (available-blocks stats)))
 
 (defvar *debug* t)
 
@@ -267,7 +248,8 @@
                   (with-simple-restart (continue "Report NFSERR_IO and continue.")
                     (if *debug*
                         (invoke-debugger e)
-                        (dissect:present e *error-output*)))
+                        (dissect:present e *error-output*))
+                    (fresh-line))
                   (return-from call-with-error-mapping
                     (make-xunion :NFSERR_IO nil)))))
       (funcall thunk))))
@@ -512,4 +494,6 @@
   (:program nfs 2)
   (:handler
    (nfs-handler STATFS (fhandle)
-     (~>> fhandle resolve-fhandle export-statistics (make-xunion :NFS_OK)))))
+     (multiple-value-bind (export file) (resolve-fhandle fhandle)
+       (declare (ignore export))
+       (~>> file filesystem-statistics as-fs-statistics (make-xunion :NFS_OK))))))

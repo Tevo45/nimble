@@ -94,6 +94,10 @@
         (nix:eperm ()
           (error 'not-allowed :node node))))))
 
+(defmethod filesystem-statistics ((node native-node))
+  (with-slots (pathname) node
+    (make-instance 'native-filesystem-statistics :pathname pathname)))
+
 (defmethod rename ((from native-node) to) ; FIXME
   (error "Renaming to an arbitrary node class is not implemented."))
 
@@ -225,3 +229,25 @@
     (character-device-number #'nix:stat-rdev)))
 
 (assert (classes-implement-p 'attributes 'native-attributes))
+
+
+
+(defclass native-filesystem-statistics ()
+  ((pathname :initarg :pathname :initform (required-argument :pathname))
+   (optimum-transfer-size :reader optimum-transfer-size)
+   (block-size            :reader block-size)
+   (block-count           :reader block-count)
+   (free-blocks           :reader free-blocks)
+   (available-blocks      :reader available-blocks)))
+
+(defmethod initialize-instance :after ((self native-filesystem-statistics) &key)
+  (with-slots
+        (pathname optimum-transfer-size block-size block-count free-blocks available-blocks) self
+    (multiple-value-bind (f_bsize f_frsize f_blocks f_bfree f_bavail) (nix:statvfs pathname)
+      (setf optimum-transfer-size f_bsize
+            block-size            f_frsize
+            block-count           f_blocks
+            free-blocks           f_bfree
+            available-blocks      f_bavail))))
+
+(assert (classes-implement-p 'filesystem-statistics 'native-filesystem-statistics))

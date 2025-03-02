@@ -19,6 +19,10 @@
            #:attributes #:mutable-attributes
            #:apparent-size #:file-type #:file-mode #:link-count #:owner-id #:group-id
            #:access-time #:modification-time #:creation-time #:character-device-number
+
+           #:filesystem-statistics
+           #:optimum-transfer-size #:block-size #:block-count
+           #:free-blocks #:available-blocks
            
            #:node
            #:node-name #:node-key #:apparent-size #:rename
@@ -103,6 +107,13 @@
   (:method creation-time ((attributes attr)))
   (:method character-device-number ((attributes attr))))
 
+(defprotocol filesystem-statistics (stats)
+  (:method optimum-transfer-size ((statistics stats)))
+  (:method block-size ((statistics stats)))
+  (:method block-count ((statistics stats)))
+  (:method free-blocks ((statistics stats)))
+  (:method available-blocks ((statistics stats))))
+
 (defprotocol node (node)
   (:implements file node)
   (:implements directory node)
@@ -115,6 +126,9 @@
     (:documentation "Returns an ATTRIBUTES object representing the attributes of NODE."))
   (:method (setf attributes) (mutable-attributes (node node))
     (:documentation "Sets attributes of NODE according to MUTABLE-ATTRIBUTES."))
+
+  (:method filesystem-statistics ((node node))
+    (:documentation "Returns a FILESYSTEM-STATISTICS object containing information about the underlying filesystem for NODE."))
 
   (:method rename ((from node) to)
     (:documentation "Move node FROM to the position pointed by pointer TO."))  
