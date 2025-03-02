@@ -1,0 +1,140 @@
+;;;;
+
+(defpackage :gone/native
+  (:use :gone/prelude :gone/share)
+  (:import-from :protocols #:classes-implement-p))
+
+(in-package :gone/native)
+
+
+
+(defmethod is-file-p ((pathname pathname))
+  (pathname-name pathname))
+
+(defmethod is-directory-p ((pathname pathname))
+  (not (is-file-p pathname)))
+
+(defmethod canonicalize ((pathname pathname))
+  (or (probe-file pathname) (error 'file-not-found :pathname pathname)))
+
+
+
+(defclass native-node ()
+  ((pathname :initarg :pathname :reader node-key)))
+
+(defmethod print-object ((node native-node) stream)
+  (with-slots (pathname) node
+    (print-unreadable-object (node stream :type t)
+      (write pathname :stream stream :pretty t))))
+
+(defmethod canonicalize ((node native-node))
+  (with-slots (pathname) node
+    (callf #'canonicalize pathname)
+    (change-class node (if (is-directory-p pathname) 'native-directory 'native-file))))
+
+(defmethod is-file-p ((node native-node)) nil)
+(defmethod is-directory-p ((node native-node)) nil)
+
+(defmethod ensure-not ((node native-node) predicate)
+  (with-slots (pathname) node
+    (when (when-let (p (probe-file pathname)) (funcall predicate p))
+      (error 'file-exists :node node))))
+
+(defmethod make-file ((node native-node))
+  (with-slots (pathname) node
+    (ensure-not node #'is-directory-p)
+    (with-open-file (s pathname :if-does-not-exist :create))
+    (canonicalize node)))
+
+(defmethod make-directory ((node native-node))
+  (with-slots (pathname) node
+    (ensure-not node #'is-file-p)
+    (callf #'uiop:ensure-directory-pathname pathname)
+    (ensure-directories-exist pathname)
+    (canonicalize node)))
+
+(defmethod apparent-size ((node native-node)) ; FIXME
+  (with-slots (pathname) node
+    (trivial-file-size:file-size-in-octets pathname)))
+
+(defmethod rename ((from native-node) to) ; FIXME
+  (error "Renaming to an arbitrary node class is not implemented."))
+
+(defmethod rename ((from native-node) (to native-node))
+  (rename-file (slot-value from 'pathname) (slot-value to 'pathname)))
+
+
+(defun construct-node (pathname)
+  (make-instance 'native-node :pathname pathname))
+
+(defun make-native-node (pathname)
+  (canonicalize (construct-node pathname)))
+
+
+
+(defclass native-file (file-mixin native-node) ())
+
+
+(defmethod read-chunk ((file native-file) offset size)
+  (with-slots (pathname) file
+    (with-open-file (stream pathname :element-type 'octet)
+      (lret ((data (make-array size :element-type 'octet :fill-pointer t)))
+        (file-position stream offset)
+        (setf (fill-pointer data) (read-sequence data stream))))))
+
+(defmethod write-chunk ((file native-file) offset data)
+  (with-slots (pathname) file
+    (with-open-file (stream pathname
+                            :element-type 'octet
+                            :direction :output
+                            :if-exists :overwrite)
+      (file-position stream offset)
+      (write-sequence data stream))))
+
+
+(defmethod unlink ((node native-file))
+  (with-slots (pathname) node
+    (delete-file pathname)))
+
+(defmethod node-name ((node native-file))
+  (with-slots (pathname) node
+    (pathname-name pathname)))
+
+
+(assert (classes-implement-p 'node 'native-file))
+
+
+
+(defclass native-directory (directory-mixin native-node) ())
+
+
+(defmethod child-of ((parent native-directory) child)
+  (with-slots (pathname) parent
+    (~>> (uiop:parse-native-namestring child)
+         (merge-pathnames pathname)
+         (construct-node))))
+
+(defmethod lookup ((parent native-directory) child)
+  (canonicalize (child-of parent child)))
+
+(defmethod children ((parent native-directory) &key count skip)
+  (with-slots (pathname) parent
+    (let* ((children (~> (make-pathname :name :wild :type :wild :version :wild)
+                         (merge-pathnames pathname)
+                         ;; Is the ordering deterministic?
+                         (directory)))
+           (children (if skip (drop skip children) children))
+           (children (if count (take count children) children)))
+      (mapcar #'make-native-node children))))
+
+
+(defmethod node-name ((node native-directory))
+  (with-slots (pathname) node
+    (last-elt (pathname-directory pathname))))
+
+(defmethod unlink ((node native-directory))
+  (with-slots (pathname) node
+    (uiop:delete-empty-directory pathname)))
+
+
+(assert (classes-implement-p 'node 'native-directory))

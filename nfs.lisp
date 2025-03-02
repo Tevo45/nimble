@@ -164,7 +164,7 @@
      :rdev 0
      :blocks (ceiling (/ size *fake-block-size*))
      :fsid (export-id export)
-     :fileid (intern-path export file)
+     :fileid (intern-node export file)
      :atime (make-timeval :seconds 0 :useconds 0)
      :mtime (make-timeval :seconds 0 :useconds 0)
      :ctime (make-timeval :seconds 0 :useconds 0))))
@@ -172,7 +172,7 @@
 (defun as-fhandle (export file)
   (make-fhandle
    :export-number (export-id export)
-   :file-id (intern-path export file)))
+   :file-id (intern-node export file)))
 
 (defxstruct fs-statistics ()
   (tsize  :uint32)
@@ -333,7 +333,7 @@
 (defun create-entry (createargs constructor)
   (with-slots (dir name) (createargs-where createargs)
     (multiple-value-bind (export directory) (resolve-fhandle dir)
-      (let ((entry (funcall constructor directory name)))
+      (let ((entry (funcall constructor (child-of directory name))))
         ;; TODO honor attributes
         (~>> (make-diropres-ok
               :file (as-fhandle export entry)
@@ -344,20 +344,20 @@
   (:program nfs 2)
   (:handler
    (nfs-handler CREATE (createargs)
-     (create-entry createargs #'create-file))))
+     (create-entry createargs #'make-file))))
 
-(defun remove-entry (diropargs function)
+(defun remove-entry (diropargs)
   (with-slots (dir name) diropargs
     (multiple-value-bind (export directory) (resolve-fhandle dir)
       (declare (ignore export))
-      (funcall function directory name)
+      (unlink (lookup directory name))
       :NFS_OK)))
 
 (defrpc NFSPROC_REMOVE 10 diropargs stat
   (:program nfs 2)
   (:handler
    (nfs-handler (REMOVE :error-code) (diropargs)
-     (remove-entry diropargs #'remove-file))))
+     (remove-entry diropargs))))
 
 (defxstruct renameargs ()
   (from diropargs)
@@ -387,13 +387,13 @@
   (:program nfs 2)
   (:handler
    (nfs-handler MKDIR (createargs)
-     (create-entry createargs #'create-directory))))
+     (create-entry createargs #'make-directory))))
 
 (defrpc NFSPROC_RMDIR 15 diropargs stat
   (:program nfs 2)
   (:handler
    (nfs-handler (RMDIR :error-code) (diropargs)
-     (remove-entry diropargs #'remove-directory))))
+     (remove-entry diropargs))))
 
 (defxstruct entry-node ()
   (fileid    :uint32)
@@ -434,8 +434,8 @@
                  :entries (reduce (lambda (next entry)
                                     (destructuring-bind (cookie entry) entry
                                       (make-entry-node
-                                       :fileid (intern-path export entry)
-                                       :name (file-name entry)
+                                       :fileid (intern-node export entry)
+                                       :name (node-name entry)
                                        :cookie cookie
                                        :nextentry next)))
                                   (nreverse enumerated)

@@ -39,7 +39,7 @@
    (lambda (path)
      (handler-case
          (let* ((export (path->export path))
-                (file-id (intern-path export (export-base export))))
+                (file-id (intern-node export (export-base export))))
            (make-xunion :mount-ok (make-fhandle
                                    :export-number (export-id export)
                                    :file-id file-id)))
