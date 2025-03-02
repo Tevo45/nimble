@@ -3,7 +3,8 @@
 (defpackage :gone/native
   (:use :gone/prelude :gone/share)
   (:import-from :protocols #:classes-implement-p)
-  (:import-from :osicat))
+  (:import-from :osicat)
+  (:import-from :trivial-indent))
 
 (in-package :gone/native)
 
@@ -57,6 +58,41 @@
 (defmethod attributes ((node native-node))
   (with-slots (pathname) node
     (make-instance 'native-attributes :pathname pathname)))
+
+(defmacro with-accessors* ((&rest accessors) instance &body body)
+  ;; We're Lisp-2, might as well take advantage of that
+  `(with-accessors
+         ,(loop for slot in accessors collect (if (listp slot) slot (list slot slot)))
+       ,instance
+     ,@body))
+
+(indent:define-indentation with-accessors* (:as with-accessors))
+
+(defun destructure-timestamp (timestamp)
+  (values (unix-seconds timestamp) (microseconds timestamp)))
+
+(defmethod (setf attributes) (new (node native-node))
+  (with-slots (pathname) node
+    (with-accessors* (file-mode owner-id group-id apparent-size access-time modification-time) new
+      (handler-case
+          (let ((attr (attributes node)))
+            (when file-mode
+              (nix:chmod pathname file-mode))
+
+            (when (or owner-id group-id)
+              (nix:chown pathname
+                         (or owner-id (owner-id attr))
+                         (or group-id (group-id attr))))
+
+            (when apparent-size
+              (nix:truncate pathname apparent-size))
+
+            (when (or access-time modification-time)
+              (multiple-value-call #'nix:utimes pathname
+                (destructure-timestamp (or access-time (access-time attr)))
+                (destructure-timestamp (or modification-time (modification-time attr))))))
+        (nix:eperm ()
+          (error 'not-allowed :node node))))))
 
 (defmethod rename ((from native-node) to) ; FIXME
   (error "Renaming to an arbitrary node class is not implemented."))
@@ -157,19 +193,16 @@
     (unless (slot-boundp self 'stat)
       (setf stat (nix:stat pathname)))))
 
-(defconstructor unix-time
-  (sec  (integer 0 *))
-  (nsec (integer 0 *)))
-
-(defmethod unix-seconds ((time unix-time)) (unix-time-sec time))
-(defmethod nanoseconds ((time unix-time)) (unix-time-nsec time))
+(defclass unix-time ()
+  ((sec  :initarg :sec  :initform (required-argument :sec)  :reader unix-seconds)
+   (usec :initarg :usec :initform (required-argument :usec) :reader microseconds)))
 
 (assert (classes-implement-p 'timestamp 'unix-time))
 
 (defun ^unix-time (sec nsec struct)
-  (unix-time
-   (max 0 (funcall sec struct))
-   (max 0 (funcall nsec struct))))
+  (make-instance 'unix-time
+                 :sec  (max 0 (funcall sec struct))
+                 :usec (max 0 (floor (/ (funcall nsec struct) 1000)))))
 
 (local
   (defmacro defaccessor (method function)

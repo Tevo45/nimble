@@ -2,7 +2,7 @@
 
 (defpackage :gone/share
   (:export #:shared-node-condition
-           #:file-not-found #:not-a-directory #:not-a-file #:file-exitsts
+           #:file-not-found #:not-a-directory #:not-a-file #:file-exitsts #:not-allowed
 
            #:file
            #:read-chunk #:write-chunk
@@ -12,11 +12,11 @@
            #:create-file #:create-directory
 
            #:timestamp
-           #:unix-seconds #:nanoseconds
+           #:unix-seconds #:microseconds
 
            #:file-type
            
-           #:attributes
+           #:attributes #:mutable-attributes
            #:apparent-size #:file-type #:file-mode #:link-count #:owner-id #:group-id
            #:access-time #:modification-time #:creation-time #:character-device-number
            
@@ -43,7 +43,8 @@
 #.(loop for (name prefix) in '((file-not-found  "File not found")
                                (not-a-directory "Not a directory")
                                (not-a-file      "Not a file")
-                               (file-exists     "File exists"))
+                               (file-exists     "File exists")
+                               (not-allowed     "Operation not allowed"))
         collect `(defcondition ,name (shared-node-condition error)
                    ((prefix :initform ,prefix)))
           into forms
@@ -81,21 +82,24 @@
 
 (defprotocol timestamp (timestamp)
   (:method unix-seconds ((timestamp timestamp)))
-  (:method nanoseconds  ((timestamp timestamp))))
+  (:method microseconds ((timestamp timestamp))))
 
 (deftype file-type ()
   `(member :regular-file :symbolic-link :directory :pipe
            :socket :character-device :block-device))
 
-(defprotocol attributes (attr)
-  (:method apparent-size ((attributes attr)))
-  (:method file-type ((attributes attr)))
+(defprotocol mutable-attributes (attr)
   (:method file-mode ((attributes attr)))
-  (:method link-count ((attributes attr)))
   (:method owner-id ((attributes attr)))
   (:method group-id ((attributes attr)))
+  (:method apparent-size ((attributes attr)))
   (:method access-time ((attributes attr)))
-  (:method modification-time ((attributes attr)))
+  (:method modification-time ((attributes attr))))
+
+(defprotocol attributes (attr)
+  (:implements mutable-attributes attr)
+  (:method file-type ((attributes attr)))
+  (:method link-count ((attributes attr)))
   (:method creation-time ((attributes attr)))
   (:method character-device-number ((attributes attr))))
 
@@ -105,13 +109,15 @@
   
   (:method node-name ((node node))
     (:documentation "Returns the name of the current node."))
-
   (:method node-key ((node node)))
 
   (:method attributes ((node node))
     (:documentation "Returns an ATTRIBUTES object representing the attributes of NODE."))
+  (:method (setf attributes) (mutable-attributes (node node))
+    (:documentation "Sets attributes of NODE according to MUTABLE-ATTRIBUTES."))
 
-  (:method rename ((from node) to))
+  (:method rename ((from node) to)
+    (:documentation "Move node FROM to the position pointed by pointer TO."))  
   (:method unlink ((node node))
     (:documentation "Removes NODE from it's current tree.")))
 

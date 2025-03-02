@@ -6,15 +6,16 @@
                 #:defxenum #:defxtype* #:defxstruct #:defxunion
                 #:make-xunion)
   (:import-from :trivial-indent)
-  (:import-from :dissect))
+  (:import-from :dissect)
+  (:import-from :protocols #:classes-implement-p))
 
 (in-package :gone/nfs)
 
 
 
-(trivial-indent:define-indentation defxenum (4 &body))
+(indent:define-indentation defxenum (4 &body))
 
-(trivial-indent:define-indentation defxunion (:as defclass))
+(indent:define-indentation defxunion (:as defclass))
 
 
 
@@ -87,6 +88,14 @@
   (seconds  :uint32)
   (useconds :uint32))
 
+#.(loop with self = '#:self
+        for (slot method) in '((seconds unix-seconds) (useconds microseconds))
+        collect `(defmethod ,method ((,self timeval))
+                   (with-slots (,slot) ,self
+                     ,slot))
+          into methods
+        finally (return `(progn ,@methods)))
+
 (defxstruct fattr ()
   (type      ftype)
   (mode      :uint32)
@@ -103,6 +112,12 @@
   (mtime     timeval)
   (ctime     timeval))
 
+;; The RFC says:
+;;
+;;    A "size" of zero means the file should be truncated.  A
+;;    value of -1 indicates a field that should be ignored.
+;;
+;; but... they're all unsigned?
 (defxstruct sattr ()
   (mode  :uint32)
   (uid   :uint32)
@@ -110,6 +125,30 @@
   (size  :uint32)
   (atime timeval)
   (mtime timeval))
+
+(defgeneric dummy-value-p (value)
+  (:method ((n integer))
+    ;; Assume uint32
+    (or (= n -1) (= n #xFFFFFFFF)))
+  (:method ((time timeval))
+    (with-slots (seconds useconds) time
+      (and (dummy-value-p seconds) (dummy-value-p useconds)))))
+
+#.(loop with self = '#:self
+        for (slot attr) in '((mode  file-mode)
+                             (uid   owner-id)
+                             (gid   group-id)
+                             (size  apparent-size)
+                             (atime access-time)
+                             (mtime modification-time))
+        collect `(defmethod ,attr ((,self sattr))
+                   (with-slots (,slot) ,self
+                     (unless (dummy-value-p ,slot)
+                       ,slot)))
+          into methods
+        finally (return `(progn ,@methods)))
+
+(assert (classes-implement-p 'mutable-attributes 'sattr))
 
 (defxtype* filename () :string)
 (defxtype* path () :string)
@@ -156,9 +195,7 @@
     (:NFNON #o140000)))
 
 (defun as-timeval (timestamp)
-  (make-timeval
-   :seconds (unix-seconds timestamp)
-   :useconds (floor (/ (nanoseconds timestamp) 1000))))
+  (make-timeval :seconds (unix-seconds timestamp) :useconds (microseconds timestamp)))
 
 (defparameter *fake-block-size* 512) ; maybe we should make an effort to expose the real size instead?
 
@@ -224,6 +261,7 @@
          (file-not-found                   (nfs-error :NFSERR_NOENT))
          (not-a-directory                  (nfs-error :NFSERR_NOTDIR))
          (not-a-file                       (nfs-error :NFSERR_ISDIR))
+         (not-allowed                      (nfs-error :NFSERR_PERM))
 
          (error (lambda (e)
                   (with-simple-restart (continue "Report NFSERR_IO and continue.")
@@ -273,8 +311,19 @@
        (~>> (resolve-attributes export file)
             (make-xunion :NFS_OK))))))
 
+(defxstruct sattrargs ()
+  (file       fhandle)
+  (attributes sattr))
+
 (defrpc NFSPROC_SETATTR 2 sattrargs attrstat
-  (:program nfs 2))
+  (:program nfs 2)
+  (:handler
+   (nfs-handler SETATTR (sattrargs)
+     (with-slots (file attributes) sattrargs
+       (multiple-value-bind (export file) (resolve-fhandle file)
+         (setf (attributes file) attributes)
+         (~>> (resolve-attributes export file)
+              (make-xunion :NFS_OK)))))))
 
 (defrpc NFSPROC_ROOT 3 :void :void
   (:program nfs 2)
