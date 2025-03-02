@@ -17,7 +17,15 @@
   (not (is-file-p pathname)))
 
 (defmethod canonicalize ((pathname pathname))
-  (or (probe-file pathname) (error 'file-not-found :pathname pathname)))
+  (or (handler-case
+          (when-let (truename (osicat:file-exists-p pathname :symbolic-link))
+            (if (is-directory-p truename)
+                (osicat:pathname-as-directory pathname)
+                (osicat:pathname-as-file pathname)))
+        (nix:posix-error ()
+          (return-from canonicalize nil)))
+      (probe-file pathname)
+      (error 'file-not-found :pathname pathname)))
 
 
 

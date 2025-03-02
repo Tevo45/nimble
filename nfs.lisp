@@ -482,7 +482,7 @@
                                        :name (node-name entry)
                                        :cookie cookie
                                        :nextentry next)))
-                                  (nreverse enumerated)
+                                  (nreverse enumerated) ; FIXME?
                                   :initial-value nil))
                 (make-readdirres-ok :entries nil :eof t)))))))))
 
