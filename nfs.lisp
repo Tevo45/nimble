@@ -243,6 +243,7 @@
          (not-a-directory                  (nfs-error :NFSERR_NOTDIR))
          (not-a-file                       (nfs-error :NFSERR_ISDIR))
          (not-allowed                      (nfs-error :NFSERR_PERM))
+         (file-exists                      (nfs-error :NFSERR_EXIST))
          (invalid-operation                (nfs-error :NFSERR_IO)) ; ?
 
          (error (lambda (e)
@@ -251,8 +252,7 @@
                         (invoke-debugger e)
                         (dissect:present e *error-output*))
                     (fresh-line))
-                  (return-from call-with-error-mapping
-                    (make-xunion :NFSERR_IO nil)))))
+                  (funcall (nfs-error :NFSERR_IO)))))
       (funcall thunk))))
 
 (defmacro with-error-mapping ((&optional (kind :union)) &body body)
@@ -388,7 +388,7 @@
   (with-slots (dir name) (createargs-where createargs)
     (multiple-value-bind (export directory) (resolve-fhandle dir)
       (let ((entry (funcall constructor (child-of directory name))))
-        ;; TODO honor attributes
+        (setf (attributes entry) (createargs-attributes createargs))
         (~>> (make-diropres-ok
               :file (as-fhandle export entry)
               :attributes (resolve-attributes export entry))
@@ -434,8 +434,22 @@
 (defrpc NFSPROC_LINK 12 linkargs stat
   (:program nfs 2))
 
+(defxstruct symlinkargs ()
+  (from       diropargs)
+  (to         path)
+  (attributes sattr))
+
 (defrpc NFSPROC_SYMLINK 13 symlinkargs stat
-  (:program nfs 2))
+  (:program nfs 2)
+  (:handler
+   (nfs-handler (SYMLINK :error-code) (symlinkargs)
+     (with-slots (from to attributes) symlinkargs
+       (with-slots (dir name) from
+         (multiple-value-bind (export directory) (resolve-fhandle dir)
+           (declare (ignore export))
+           (let ((link (make-symbolic-link (child-of directory name) to)))
+             (setf (attributes link) attributes)
+             :NFS_OK)))))))
 
 (defrpc NFSPROC_MKDIR 14 createargs diropres
   (:program nfs 2)

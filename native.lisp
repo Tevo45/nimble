@@ -73,6 +73,15 @@
     (ensure-directories-exist pathname)
     (ensure-valid node)))
 
+(defmethod make-symbolic-link ((node native-node) target)
+  (handler-case
+      (with-slots (pathname) node
+        (callf #'osicat:pathname-as-file pathname)
+        (nix:symlink target pathname)
+        (ensure-valid node))
+    (nix:eexist ()
+      (error 'file-exists :node node))))
+
 (defmethod attributes ((node native-node))
   (with-slots (pathname) node
     (make-instance 'native-attributes :pathname pathname)))
@@ -95,12 +104,19 @@
       (handler-case
           (let ((attr (attributes node)))
             (when file-mode
-              (nix:chmod pathname file-mode))
+              (block :disregard
+                (handler-bind ((nix:enoent ; ignore errors when chmod'ing broken symlinks
+                                 (lambda (e)
+                                   (declare (ignore e))
+                                   (when (is-symbolic-link-p node)
+                                     (return-from :disregard)))))
+                  (nix:chmod pathname file-mode))))
 
             (when (or owner-id group-id)
-              (nix:chown pathname
-                         (or owner-id (owner-id attr))
-                         (or group-id (group-id attr))))
+              (nix:fchownat nix:at-fdcwd pathname
+                            (or owner-id (owner-id attr))
+                            (or group-id (group-id attr))
+                            nix:at-symlink-nofollow))
 
             (when apparent-size
               (nix:truncate pathname apparent-size))
@@ -110,7 +126,9 @@
                 (destructure-timestamp (or access-time (access-time attr)))
                 (destructure-timestamp (or modification-time (modification-time attr))))))
         (nix:eperm ()
-          (error 'not-allowed :node node))))))
+          (error 'not-allowed :node node))
+        (nix:enoent ()
+          (error 'file-not-found :node node))))))
 
 (defmethod filesystem-statistics ((node native-node))
   (with-slots (pathname) node
