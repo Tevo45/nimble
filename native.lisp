@@ -98,7 +98,8 @@
 
 (defmethod node-name ((node native-file))
   (with-slots (pathname) node
-    (pathname-name pathname)))
+    (uiop:native-namestring
+     (make-pathname :host nil :device nil :directory nil :defaults pathname))))
 
 
 (assert (classes-implement-p 'node 'native-file))
@@ -122,7 +123,7 @@
     (let* ((children (~> (make-pathname :name :wild :type :wild :version :wild)
                          (merge-pathnames pathname)
                          ;; Is the ordering deterministic?
-                         (directory)))
+                         (uiop:directory*)))
            (children (if skip (drop skip children) children))
            (children (if count (take count children) children)))
       (mapcar #'make-native-node children))))
