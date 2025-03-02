@@ -144,13 +144,18 @@
 (defclass native-attributes ()
   ((pathname :initarg :pathname :initform (required-argument :pathname))
    (kind :reader file-type)
-   (stat)))
+   (stat :reader attributes-stat)))
 
-(defmethod initialize-instance :after ((self native-attributes) &key)
-  (with-slots (pathname stat kind) self
-    (setf stat (nix:stat pathname)
-          ;; this also does a stat, but its convenient for now.
-          kind (osicat:file-kind pathname))))
+(defmethod file-type :before ((self native-attributes))
+  (with-slots (kind pathname) self
+    (unless (slot-boundp self 'kind)
+      ;; this also does a stat, but it is convenient for now.
+      (setf kind (osicat:file-kind pathname)))))
+
+(defmethod attributes-stat :before ((self native-attributes))
+  (with-slots (stat pathname) self
+    (unless (slot-boundp self 'stat)
+      (setf stat (nix:stat pathname)))))
 
 (defconstructor unix-time
   (sec  (integer 0 *))
@@ -163,18 +168,14 @@
 
 (defun ^unix-time (sec nsec struct)
   (unix-time
-   (funcall sec struct)
-   (funcall nsec struct)))
-
-(defun type-from-mode (mode)
-  t)
+   (max 0 (funcall sec struct))
+   (max 0 (funcall nsec struct))))
 
 (local
   (defmacro defaccessor (method function)
     `(let ((function ,function))
        (defmethod ,method ((self native-attributes))
-         (with-slots (stat) self
-           (funcall function stat)))))
+         (funcall function (attributes-stat self)))))
 
   (defmacro defaccessors (&body body)
     `(progn ,@(loop for (method function) in body collect `(defaccessor ,method ,function))))
