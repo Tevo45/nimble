@@ -33,7 +33,7 @@
            
            #:node
            #:node-name #:node-key #:ensure-valid #:rename
-           #:make-file #:make-directory #:make-symbolic-link
+           #:make-file #:make-directory #:make-symbolic-link #:make-link
            #:unlink
 
            #:file-mixin #:directory-mixin #:regular-node-mixin)
@@ -96,7 +96,8 @@
     (:documentation "Creates a file at the tree position pointed to by POINTER, if one does not already exist. Returns a NODE corresponding to the created file."))
   (:method make-directory ((pointer pointer))
     (:documentation "Creates a directory at the tree position pointed to by POINTER, if one does not already exist. Returns a NODE corresponding to the created directory."))
-  (:method make-symbolic-link ((pointer pointer) target)))
+  (:method make-symbolic-link ((pointer pointer) target))
+  (:method make-link ((pointer pointer) target)))
 
 (defprotocol timestamp (timestamp)
   (:method unix-seconds ((timestamp timestamp)))

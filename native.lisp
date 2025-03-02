@@ -34,6 +34,20 @@
 
 
 
+(defun call-with-posix-error-translation (node thunk)
+  (handler-case (funcall thunk)
+    (nix:enoent  () (error 'file-not-found :node node))
+    (nix:eexist  () (error 'file-exists :node node))
+    (nix:einval  () (error 'invalid-operation :node node))
+    (nix:eperm   () (error 'not-allowed :node node))
+    (nix:enotdir () (error 'not-a-directory :node node))))
+
+(defmacro with-posix-error-translation ((node) &body body)
+  (with-thunk (body)
+    `(call-with-posix-error-translation ,node ,body)))
+
+
+
 (defclass native-node (regular-node-mixin)
   ((pathname :initarg :pathname :initform (required-argument :pathname) :reader node-key)
    (target)))
@@ -74,13 +88,20 @@
     (ensure-valid node)))
 
 (defmethod make-symbolic-link ((node native-node) target)
-  (handler-case
-      (with-slots (pathname) node
-        (callf #'osicat:pathname-as-file pathname)
-        (nix:symlink target pathname)
-        (ensure-valid node))
-    (nix:eexist ()
-      (error 'file-exists :node node))))
+  (with-posix-error-translation (node)
+    (with-slots (pathname) node
+      (callf #'osicat:pathname-as-file pathname)
+      (nix:symlink target pathname)
+      (ensure-valid node))))
+
+(defmethod make-link ((node native-node) target)
+  (error 'invalid-operation :node node))
+
+(defmethod make-link ((node native-node) (target native-node))
+  (with-posix-error-translation (node)
+    (with-slots (pathname) node
+      (with-slots ((target-pathname pathname)) target
+        (nix:link target-pathname pathname)))))
 
 (defmethod attributes ((node native-node))
   (with-slots (pathname) node
@@ -101,34 +122,30 @@
 (defmethod (setf attributes) (new (node native-node))
   (with-slots (pathname) node
     (with-accessors* (file-mode owner-id group-id apparent-size access-time modification-time) new
-      (handler-case
-          (let ((attr (attributes node)))
-            (when file-mode
-              (block :disregard
-                (handler-bind ((nix:enoent ; ignore errors when chmod'ing broken symlinks
-                                 (lambda (e)
-                                   (declare (ignore e))
-                                   (when (is-symbolic-link-p node)
-                                     (return-from :disregard)))))
-                  (nix:chmod pathname file-mode))))
+      (with-posix-error-translation (node)
+        (let ((attr (attributes node)))
+          (when file-mode
+            (block :disregard
+              (handler-bind ((nix:enoent ; ignore errors when chmod'ing broken symlinks
+                               (lambda (e)
+                                 (declare (ignore e))
+                                 (when (is-symbolic-link-p node)
+                                   (return-from :disregard)))))
+                (nix:chmod pathname file-mode))))
 
-            (when (or owner-id group-id)
-              (nix:fchownat nix:at-fdcwd pathname
-                            (or owner-id (owner-id attr))
-                            (or group-id (group-id attr))
-                            nix:at-symlink-nofollow))
+          (when (or owner-id group-id)
+            (nix:fchownat nix:at-fdcwd pathname
+                          (or owner-id (owner-id attr))
+                          (or group-id (group-id attr))
+                          nix:at-symlink-nofollow))
 
-            (when apparent-size
-              (nix:truncate pathname apparent-size))
+          (when apparent-size
+            (nix:truncate pathname apparent-size))
 
-            (when (or access-time modification-time)
-              (multiple-value-call #'nix:utimes pathname
-                (destructure-timestamp (or access-time (access-time attr)))
-                (destructure-timestamp (or modification-time (modification-time attr))))))
-        (nix:eperm ()
-          (error 'not-allowed :node node))
-        (nix:enoent ()
-          (error 'file-not-found :node node))))))
+          (when (or access-time modification-time)
+            (multiple-value-call #'nix:utimes pathname
+              (destructure-timestamp (or access-time (access-time attr)))
+              (destructure-timestamp (or modification-time (modification-time attr))))))))))
 
 (defmethod filesystem-statistics ((node native-node))
   (with-slots (pathname) node

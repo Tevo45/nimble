@@ -431,8 +431,22 @@
             (child-of to-dir (diropargs-name to)))
            :NFS_OK))))))
 
+(defxstruct linkargs ()
+  (from fhandle)
+  (to   diropargs))
+
 (defrpc NFSPROC_LINK 12 linkargs stat
-  (:program nfs 2))
+  (:program nfs 2)
+  (:handler
+   (nfs-handler (LINK :error-code) (linkargs)
+     (with-slots (from to) linkargs
+       (with-slots (dir name) to
+         (multiple-value-bind (from-export from-file) (resolve-fhandle from)
+           (declare (ignore from-export))
+           (multiple-value-bind (to-export to-directory) (resolve-fhandle dir)
+             (declare (ignore to-export))
+             (make-link (child-of to-directory name) from-file)
+             :NFS_OK)))))))
 
 (defxstruct symlinkargs ()
   (from       diropargs)
