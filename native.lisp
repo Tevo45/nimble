@@ -1,10 +1,11 @@
-;;;;
+;;;
 
 (defpackage :gone/native
   (:use :gone/prelude :gone/share)
   (:import-from :protocols #:classes-implement-p)
   (:import-from :osicat)
-  (:import-from :trivial-indent))
+  (:import-from :trivial-indent)
+  (:import-from :dynamic-mixins #:%mix #:ensure-mixin))
 
 (in-package :gone/native)
 
@@ -16,31 +17,40 @@
 (defmethod is-directory-p ((pathname pathname))
   (not (is-file-p pathname)))
 
-(defmethod canonicalize ((pathname pathname))
+(defun canonicalize (pathname node)
   (or (handler-case
-          (when-let (truename (osicat:file-exists-p pathname :symbolic-link))
-            (if (is-directory-p truename)
-                (osicat:pathname-as-directory pathname)
-                (osicat:pathname-as-file pathname)))
-        (nix:posix-error ()
+          (when-let* ((file-pathname (osicat:pathname-as-file pathname))
+                      (truename (osicat:file-exists-p file-pathname :symbolic-link)))
+            (return-from canonicalize
+              (values
+               (if (is-directory-p truename)
+                   (osicat:pathname-as-directory pathname)
+                   (osicat:pathname-as-file pathname))
+               (nix:readlink file-pathname))))
+        (nix:posix-error () 
           (return-from canonicalize nil)))
       (probe-file pathname)
-      (error 'file-not-found :pathname pathname)))
+      (error 'file-not-found :node node)))
 
 
 
-(defclass native-node ()
-  ((pathname :initarg :pathname :initform (required-argument :pathname) :reader node-key)))
+(defclass native-node (regular-node-mixin)
+  ((pathname :initarg :pathname :initform (required-argument :pathname) :reader node-key)
+   (target)))
 
 (defmethod print-object ((node native-node) stream)
   (with-slots (pathname) node
     (print-unreadable-object (node stream :type t)
       (write pathname :stream stream :pretty t))))
 
-(defmethod canonicalize ((node native-node))
-  (with-slots (pathname) node
-    (callf #'canonicalize pathname)
-    (change-class node (if (is-directory-p pathname) 'native-directory 'native-file))))
+(defmethod ensure-valid ((node native-node))
+  (with-slots (pathname target) node
+    (setf (values pathname target) (canonicalize pathname node))
+    (~>> (multiple-value-call #'%mix
+           (if target (values 'native-link) (values))
+           (if (is-directory-p pathname) 'native-directory 'native-file))
+         (ensure-mixin)
+         (change-class node))))
 
 (defmethod is-file-p ((node native-node)) nil)
 (defmethod is-directory-p ((node native-node)) nil)
@@ -54,14 +64,14 @@
   (with-slots (pathname) node
     (ensure-not node #'is-directory-p)
     (with-open-file (s pathname :if-does-not-exist :create))
-    (canonicalize node)))
+    (ensure-valid node)))
 
 (defmethod make-directory ((node native-node))
   (with-slots (pathname) node
     (ensure-not node #'is-file-p)
     (callf #'uiop:ensure-directory-pathname pathname)
     (ensure-directories-exist pathname)
-    (canonicalize node)))
+    (ensure-valid node)))
 
 (defmethod attributes ((node native-node))
   (with-slots (pathname) node
@@ -117,7 +127,7 @@
   (make-instance 'native-node :pathname pathname))
 
 (defun make-native-node (pathname)
-  (canonicalize (construct-node pathname)))
+  (ensure-valid (construct-node pathname)))
 
 
 
@@ -163,7 +173,7 @@
          (construct-node))))
 
 (defmethod lookup ((parent native-directory) child)
-  (canonicalize (child-of parent child)))
+  (ensure-valid (child-of parent child)))
 
 (defmethod children ((parent native-directory) &key count skip)
   (with-slots (pathname) parent
@@ -189,10 +199,22 @@
 
 
 
+(defclass native-link (native-node)
+  ((target :reader link-target)))
+
+(defmethod is-symbolic-link-p ((link native-link)) t)
+
+
+
 (defclass native-attributes ()
-  ((pathname :initarg :pathname :initform (required-argument :pathname))
+  ((pathname)
    (kind :reader file-type)
    (stat :reader attributes-stat)))
+
+(defmethod initialize-instance :after ((self native-attributes) &key)
+  (with-slots (pathname) self
+    ;; otherwise stat on a directory symlink returns :directory as type
+    (callf #'osicat:pathname-as-file pathname)))
 
 (defmethod file-type :before ((self native-attributes))
   (with-slots (kind pathname) self
@@ -203,7 +225,7 @@
 (defmethod attributes-stat :before ((self native-attributes))
   (with-slots (stat pathname) self
     (unless (slot-boundp self 'stat)
-      (setf stat (nix:stat pathname)))))
+      (setf stat (nix:lstat pathname)))))
 
 (defclass unix-time ()
   ((sec  :initarg :sec  :initform (required-argument :sec)  :reader unix-seconds)

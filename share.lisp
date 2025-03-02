@@ -2,12 +2,19 @@
 
 (defpackage :gone/share
   (:export #:shared-node-condition
-           #:file-not-found #:not-a-directory #:not-a-file #:file-exitsts #:not-allowed
+           #:file-not-found #:not-a-directory #:not-a-file #:file-exists #:not-allowed
+           #:invalid-operation
 
            #:file
+           #:is-file-p
            #:read-chunk #:write-chunk
 
+           #:link
+           #:is-symbolic-link-p
+           #:link-target
+
            #:directory
+           #:is-directory-p
            #:child-of #:lookup #:children
            #:create-file #:create-directory
 
@@ -25,11 +32,11 @@
            #:free-blocks #:available-blocks
            
            #:node
-           #:node-name #:node-key #:apparent-size #:rename
+           #:node-name #:node-key #:ensure-valid #:rename
            #:make-file #:make-directory
            #:unlink
 
-           #:file-mixin #:directory-mixin)
+           #:file-mixin #:directory-mixin #:regular-node-mixin)
   (:use :gone/prelude)
   (:import-from :protocols #:defprotocol #:classes-implement-p #:instances-implement-p))
 
@@ -44,11 +51,12 @@
              (with-slots (node prefix) self
                (format stream "~a: ~a" prefix node)))))
 
-#.(loop for (name prefix) in '((file-not-found  "File not found")
-                               (not-a-directory "Not a directory")
-                               (not-a-file      "Not a file")
-                               (file-exists     "File exists")
-                               (not-allowed     "Operation not allowed"))
+#.(loop for (name prefix) in '((file-not-found    "File not found")
+                               (not-a-directory   "Not a directory")
+                               (not-a-file        "Not a file")
+                               (file-exists       "File exists")
+                               (not-allowed       "Operation not allowed")
+                               (invalid-operation "Invalid operation"))
         collect `(defcondition ,name (shared-node-condition error)
                    ((prefix :initform ,prefix)))
           into forms
@@ -64,6 +72,11 @@
     (:documentation "Read an array of up to SIZE octets from FILE starting at OFFSET."))
   (:method write-chunk ((file file) offset data)
     (:documentation "Write the array of octets DATA into FILE starting at OFFSET.")))
+
+(defprotocol link (link)
+  (:method is-symbolic-link-p ((node link)))
+
+  (:method link-target ((node link))))
 
 (defprotocol directory (directory)
   #+nil
@@ -117,10 +130,13 @@
 (defprotocol node (node)
   (:implements file node)
   (:implements directory node)
+  (:implements link node)
   
   (:method node-name ((node node))
     (:documentation "Returns the name of the current node."))
   (:method node-key ((node node)))
+
+  (:method ensure-valid ((node node)))
 
   (:method attributes ((node node))
     (:documentation "Returns an ATTRIBUTES object representing the attributes of NODE."))
@@ -170,3 +186,10 @@
 (defmethod write-chunk ((file directory-mixin) offset data) (error 'not-a-file :node file))
 
 (assert (classes-implement-p 'file 'directory-mixin))
+
+
+(defclass regular-node-mixin () ())
+
+(defmethod is-symbolic-link-p ((node regular-node-mixin)) nil)
+
+(defmethod link-target ((node regular-node-mixin)) (error 'invalid-operation :node node))

@@ -243,6 +243,7 @@
          (not-a-directory                  (nfs-error :NFSERR_NOTDIR))
          (not-a-file                       (nfs-error :NFSERR_ISDIR))
          (not-allowed                      (nfs-error :NFSERR_PERM))
+         (invalid-operation                (nfs-error :NFSERR_IO)) ; ?
 
          (error (lambda (e)
                   (with-simple-restart (continue "Report NFSERR_IO and continue.")
@@ -322,8 +323,17 @@
                :attributes (resolve-attributes export file))
               (make-xunion :NFS_OK)))))))
 
+(defxunion readlinkres (stat)
+  (:NFS_OK path)
+  (otherwise :void))
+
 (defrpc NFSPROC_READLINK 5 fhandle readlinkres
-  (:program nfs 2))
+  (:program nfs 2)
+  (:handler
+   (nfs-handler READLINK (fhandle)
+     (multiple-value-bind (export file) (resolve-fhandle fhandle)
+       (declare (ignore export))
+       (make-xunion :NFS_OK (link-target file))))))
 
 (defxstruct readargs ()
   (file       fhandle)

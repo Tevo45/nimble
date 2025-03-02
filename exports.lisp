@@ -5,7 +5,7 @@
            #:export-base #:intern-node #:no-such-export #:delete-export
            #:no-such-file #:lookup-file-id)
   (:use :gone/prelude)
-  (:import-from :gone/share #:node #:node-key))
+  (:import-from :gone/share #:node #:node-key #:ensure-valid))
 
 (in-package :gone/exports)
 
@@ -57,7 +57,7 @@
 
 (defmethod lookup-file-id ((self exported-tree) id)
   (with-slots (file-id->node) self
-    (or (gethash id file-id->node)
+    (or (ensure-valid (gethash id file-id->node))
         (error 'no-such-file :export self :id id))))
 
 
