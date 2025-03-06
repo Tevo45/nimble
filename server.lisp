@@ -1,0 +1,105 @@
+;;;;
+
+(defpackage :gone/server
+  (:export #:main)
+  (:use :gone/prelude)
+  (:import-from :gone/nfs)
+  (:import-from :gone/mount)
+  (:import-from :gone/exports #:export-tree)
+  (:import-from :gone/native #:make-native-node)
+  (:import-from :gone/logging #:*verbose* #:verbose)
+  (:import-from :adopt)
+  (:import-from :trivial-indent)
+  (:import-from :bordeaux-threads)
+  (:import-from :uiop)
+  (:import-from :with-user-abort #:with-user-abort #:user-abort))
+
+(in-package :gone/server)
+
+
+
+(indent:define-indentation adopt:make-option (4 &body))
+
+
+
+(defparameter *ui*
+  (adopt:make-interface
+   :name "gone"
+   :summary "serve files over the NFSv2 protocol"
+   :usage "[OPTIONS] [EXPORT DIRECTORY]..."
+   :help "Sorry."
+   :contents (list (adopt:make-option 'version
+                     :long "version"
+                     :help "Display version and exit."
+                     :reduce (constantly t))
+                   (adopt:make-option 'help
+                     :long "help" :short #\h
+                     :help "Display help and exit."
+                     :reduce (constantly t))
+                   (adopt:make-option 'verbose
+                     :long "verbose" :short #\v
+                     ;; FIXME this isn't true. currently only NFS RPC calls get logged, and only the
+                     ;; ones that do not have a stub body.
+                     :help "Enable extra diagnostic messages. Among other things, this makes the server log the arguments and return value to every RPC call received."
+                     :reduce (constantly t))
+                   (adopt:make-option 'quiet
+                     :result-key 'verbose
+                     :long "quiet" :short #\q
+                     :help "Disable extra diagnostic messages (the default)."
+                     :reduce (constantly nil))
+                   (adopt:make-option 'tcp-port
+                     :parameter "PORT"
+                     :long "tcp-port" :short #\t
+                     :initial-value 0
+                     :help "TCP port in which to listen for connections (default to a random port)."
+                     :reduce #'adopt:last
+                     :key #'parse-integer)
+                   (adopt:make-option 'udp-port
+                     :parameter "PORT"
+                     :long "udp-port" :short #\u
+                     :initial-value 0
+                     :help "UDP port in which to listen for connections (default to a random port)."
+                     :reduce #'adopt:last
+                     :key #'parse-integer))))
+
+(defun version ()
+  (let ((commit #.(if-let (file (or *compile-file-truename* *load-truename*))
+                    (~>> (uiop:run-program '("git" "rev-parse" "HEAD") :output :string)
+                         (string-trim #(#\Newline))
+                         (concat "commit "))
+                    "somewhere, hopefully")))
+    (format t "Good enOugh NFS Exporter, built from ~a~%" commit)))
+
+(defun run (exports &key (verbose t))
+  (let* ((*verbose* verbose)
+         (server (frpc:make-rpc-server :programs '("nfs" "mount"))))
+    (loop for (export directory) on exports by #'cddr do
+      (let ((node (make-native-node (uiop:parse-native-namestring directory))))
+        (export-tree export node)
+        (verbose "~a -> ~a~%" export node)))
+    (verbose "Trying my best!~%")
+    (unwind-protect
+         (~>> (frpc:start-rpc-server server)
+              (frpc::rpc-server-thread)
+              (bt:join-thread))
+      (verbose "Bye bye.~%")
+      (frpc:stop-rpc-server server))))
+
+(defun main ()
+  (handler-case
+      (with-user-abort
+        (multiple-value-bind (arguments options) (adopt:parse-options *ui*)
+          (when (gethash 'help options)
+            (adopt:print-help-and-exit *ui*))
+          (when (gethash 'version options)
+            (version)
+            (adopt:exit))
+          (assert (evenp (length arguments)) nil "Mismatched export-directory pair.")
+          (run arguments :verbose (gethash 'verbose options))))
+    (error (e)
+      (adopt:print-error-and-exit e))
+    (user-abort ()
+      (adopt:exit 1))))
+
+(defun build ()
+  (asdf:make :gone))
