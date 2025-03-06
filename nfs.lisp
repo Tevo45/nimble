@@ -7,7 +7,9 @@
                 #:make-xunion)
   (:import-from :trivial-indent)
   (:import-from :dissect)
-  (:import-from :protocols #:classes-implement-p))
+  (:import-from :protocols #:classes-implement-p)
+  (:import-from :gone/logging #:verbose)
+  (:import-from :gone/rpc #:handler))
 
 (in-package :gone/nfs)
 
@@ -259,28 +261,11 @@
   (with-thunk (body)
     `(call-with-error-mapping ',kind ,body)))
 
-(defparameter *verbose-output* *standard-output*)
-(defparameter *verbose* t)
-
-(defun verbose (format-string &rest args)
-  (when *verbose*
-    (let ((*print-lines* 24)
-          (*print-right-margin* 80)
-          (*print-miser-width* 40))
-      (apply #'format *verbose-output* format-string args))))
-
-(defun log-call (function argument)
-  (verbose "-> ~a: ~a~%" function argument))
-
-(defun log-return (function argument)
-  (verbose "<- ~a: ~a~%~%" function argument))
-
 (defmacro nfs-handler (name (argument) &body body)
   (destructuring-bind (name &optional (kind :union)) (ensure-list name)
-    `(lambda (,argument)
-       (log-call ',name ,argument)
-       (lret ((value (with-error-mapping (,kind) ,@body)))
-         (log-return ',name value)))))
+    `(handler ,name (,argument)
+       (with-error-mapping (,kind)
+         ,@body))))
 
 (defrpc NFSPROC_NULL 0 :void :void
   (:program nfs 2)

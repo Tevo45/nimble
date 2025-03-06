@@ -6,7 +6,8 @@
                 #:defxenum #:defxtype* #:defxstruct #:defxunion
                 #:make-xunion)
   (:import-from :trivial-indent)
-  (:import-from :gone/nfs #:FHSIZE #:fhandle #:make-fhandle))
+  (:import-from :gone/nfs #:FHSIZE #:fhandle #:make-fhandle)
+  (:import-from :gone/rpc #:handler))
 
 (in-package :gone/mount)
 
@@ -36,15 +37,15 @@
 (defrpc MOUNTPROC_MNT 1 dirpath fhstatus
   (:program mount 1)
   (:handler
-   (lambda (path)
-     (handler-case
-         (let* ((export (path->export path))
-                (file-id (intern-node export (export-base export))))
-           (make-xunion :mount-ok (make-fhandle
-                                   :export-number (export-id export)
-                                   :file-id file-id)))
-       (no-such-export ()
-         (make-xunion :no-such-export nil))))))
+      (handler MNT (path)
+        (handler-case
+            (let* ((export (path->export path))
+                   (file-id (intern-node export (export-base export))))
+              (make-xunion :mount-ok (make-fhandle
+                                      :export-number (export-id export)
+                                      :file-id file-id)))
+          (no-such-export ()
+            (make-xunion :no-such-export nil))))))
 
 (defxstruct mountlist-entry ()
   (hostname  name)
@@ -84,8 +85,7 @@
 (defrpc MOUNTPROC_EXPORT 5 :void exportlist
   (:program mount 1)
   (:handler
-   (lambda (void)
-     (declare (ignore void))
-     (reduce (lambda (next export)
-               (make-export-entry :filesys export :next next))
-             (exported-paths) :initial-value nil))))
+      (handler EXPORT (void)
+        (reduce (lambda (next export)
+                  (make-export-entry :filesys export :next next))
+                (exported-paths) :initial-value nil))))
