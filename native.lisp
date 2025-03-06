@@ -17,15 +17,19 @@
 (defmethod is-directory-p ((pathname pathname))
   (not (is-file-p pathname)))
 
+(defun prefer-pathname-as-file (pathname)
+  (handler-case (osicat:pathname-as-file pathname)
+    (error () pathname))) ; cannot express / as a file
+
 (defun canonicalize (pathname node)
   (or (handler-case
-          (when-let* ((file-pathname (osicat:pathname-as-file pathname))
+          (when-let* ((file-pathname (prefer-pathname-as-file pathname))
                       (truename (osicat:file-exists-p file-pathname :symbolic-link)))
             (return-from canonicalize
               (values
                (if (is-directory-p truename)
                    (osicat:pathname-as-directory pathname)
-                   (osicat:pathname-as-file pathname))
+                   (prefer-pathname-as-file pathname))
                (nix:readlink file-pathname))))
         (nix:posix-error () 
           (return-from canonicalize nil)))
@@ -90,7 +94,7 @@
 (defmethod make-symbolic-link ((node native-node) target)
   (with-posix-error-translation (node)
     (with-slots (pathname) node
-      (callf #'osicat:pathname-as-file pathname)
+      (callf #'prefer-pathname-as-file pathname)
       (nix:symlink target pathname)
       (ensure-valid node))))
 
@@ -242,14 +246,14 @@
 
 
 (defclass native-attributes ()
-  ((pathname)
+  ((pathname :initarg :pathname)
    (kind :reader file-type)
    (stat :reader attributes-stat)))
 
 (defmethod initialize-instance :after ((self native-attributes) &key)
   (with-slots (pathname) self
     ;; otherwise stat on a directory symlink returns :directory as type
-    (callf #'osicat:pathname-as-file pathname)))
+    (callf #'prefer-pathname-as-file pathname)))
 
 (defmethod file-type :before ((self native-attributes))
   (with-slots (kind pathname) self
