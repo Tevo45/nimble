@@ -1,3 +1,57 @@
+#+OPTIONS: html-postamble:nil html-preamble:nil html-style:nil html5-fancy:t num:nil
+#+HTML_DOCTYPE: html5
+#+TITLE: Nimble
+
+* Summary
+A userspace NFSv2 server. Because it sometimes comes in handy for interacting with older machines and software, but the NFSv2 situation under Linux has been getting increasingly dire, and none of the existing userspace NFS implementations seem to target v2.
+
+* Installation
+Nimble is written in Common Lisp, so it requires a Common Lisp implementation. SBCL is known to work. Most of the dependencies are available from Quicklisp, but [[https://github.com/fjames86/frpc][frpc]] and [[https://sr.ht/~tevo/protocols/][protocols]] are not; clone those somewhere ASDF will look into, then evaluate =(asdf:make "nimble")= at a Common Lisp REPL to build the server executable.
+
+[[./dependency-tree.png]]
+
+For those that don't know anything about Common Lisp, and don't have Quicklisp already set up, the following sequence of commands should suffice (assuming you have already obtained =sbcl= from, say, your system's package manager):
+#+begin_src sh
+  mkdir build && cd build
+
+  # set up a throwaway quicklisp installation
+  wget https://beta.quicklisp.org/quicklisp.lisp
+  sbcl --no-userinit \
+       --load quicklisp.lisp \
+       --eval '(quicklisp-quickstart:install :path "ql/")' \
+       --quit
+
+  # fetch dependencies not on the quicklisp index
+  git clone https://github.com/fjames86/frpc ql/local-projects/frpc
+  git clone https://git.sr.ht/~tevo/protocols/ ql/local-projects/protocols
+
+  # then build the project
+  sbcl --no-userinit \
+       --load ql/setup.lisp \
+       --eval '(asdf:load-asd (truename "../nimble.asd"))' \
+       --eval '(ql:quickload "nimble")' \
+       --eval '(asdf:make "nimble")'
+#+end_src
+
+Then copy =nimble= somewhere appropriate.
+
+* Usage
+** As a program
+Nimble's command line interface takes a list of export and directory pairs, specifying the NFS share name and the host directory to serve, respectively, and exports that. Assuming it has been built as =nimble=, one may export =/home= as =/home= and =/opt/not-exactly-var= as =/var= with something like:
+#+begin_src sh
+  nimble /home /home /var /opt/not-exactly-var
+#+end_src
+
+One can pass =-v= to log RPC calls to the server, and =-t= / =-u=, to set the TCP/UDP port in which to listen to RPC requests (which shouldn't matter unless you plan on, say, exporting the service over a firewall). See Nimble's =--help= for more details.
+
+* A disclaimer
+Nimble has not been tested extensively. It has worked fairly well on it's task of serving as a root for Symbolics Open Genera installation files, but other than that we cannot provide you with many guarantees with regards to it's behaviour, stability, security or the like. Please do not use it anywhere you wouldn't trust the network it is exposed to[fn:1], or where you'd expect data integrity to be maintained in all situations, or...
+
+If you believe you have found a bug, please [[https://todo.sr.ht/~tevo/nimble][let us know]]. We don't bite, but the bugs might.
+
+[fn:1] in fact, please don't use NFSv2 in security-sensitive contexts at all.
 
 * Future work
-- [ ] Improve logging
+- Coexistence with Linux's mountd
+- Windows compatibility
+- Attribute virtualization
