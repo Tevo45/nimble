@@ -1,17 +1,17 @@
 ;;;;
 
-(defpackage :gone/nfs
-  (:use :gone/prelude :gone/exports :gone/share)
+(defpackage :nimble/nfs
+  (:use :nimble/prelude :nimble/exports :nimble/share)
   (:import-from :frpc #:defprogram #:defrpc
                 #:defxenum #:defxtype* #:defxstruct #:defxunion
                 #:make-xunion)
   (:import-from :trivial-indent)
   (:import-from :dissect)
   (:import-from :protocols #:classes-implement-p)
-  (:import-from :gone/logging #:verbose)
-  (:import-from :gone/rpc #:handler))
+  (:import-from :nimble/logging #:verbose)
+  (:import-from :nimble/rpc #:handler))
 
-(in-package :gone/nfs)
+(in-package :nimble/nfs)
 
 
 

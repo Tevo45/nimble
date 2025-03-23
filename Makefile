@@ -1,6 +1,8 @@
 ####
 
-LISP:=sbcl
+LISP:=sbcl --disable-debugger
 
-gone: $(SRC)
-	$(LISP) --eval '(asdf:make "gone")'
+nimble: $(SRC)
+	$(LISP) \
+		--eval '(asdf:load-asd "nimble.asd")' \
+		--eval '(asdf:make "nimble")'

@@ -1,13 +1,13 @@
 ;;;
 
-(defpackage :gone/native
-  (:use :gone/prelude :gone/share)
+(defpackage :nimble/native
+  (:use :nimble/prelude :nimble/share)
   (:import-from :protocols #:classes-implement-p)
   (:import-from :osicat)
   (:import-from :trivial-indent)
   (:import-from :dynamic-mixins #:%mix #:ensure-mixin))
 
-(in-package :gone/native)
+(in-package :nimble/native)
 
 
 

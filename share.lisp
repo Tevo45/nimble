@@ -1,6 +1,6 @@
 ;;;;
 
-(defpackage :gone/share
+(defpackage :nimble/share
   (:export #:shared-node-condition
            #:file-not-found #:not-a-directory #:not-a-file #:file-exists #:not-allowed
            #:invalid-operation
@@ -37,10 +37,10 @@
            #:unlink
 
            #:file-mixin #:directory-mixin #:regular-node-mixin)
-  (:use :gone/prelude)
+  (:use :nimble/prelude)
   (:import-from :protocols #:defprotocol #:classes-implement-p #:instances-implement-p))
 
-(in-package :gone/share)
+(in-package :nimble/share)
 
 
 

@@ -1,10 +1,10 @@
 ;;;;
 
-(defpackage :gone/logging
+(defpackage :nimble/logging
   (:export #:verbose)
-  (:use :gone/prelude))
+  (:use :nimble/prelude))
 
-(in-package :gone/logging)
+(in-package :nimble/logging)
 
 
 

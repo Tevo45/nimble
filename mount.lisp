@@ -1,15 +1,15 @@
 ;;;;
 
-(defpackage :gone/mount
-  (:use :gone/prelude :gone/exports)
+(defpackage :nimble/mount
+  (:use :nimble/prelude :nimble/exports)
   (:import-from :frpc #:defprogram #:defrpc
                 #:defxenum #:defxtype* #:defxstruct #:defxunion
                 #:make-xunion)
   (:import-from :trivial-indent)
-  (:import-from :gone/nfs #:FHSIZE #:fhandle #:make-fhandle)
-  (:import-from :gone/rpc #:handler))
+  (:import-from :nimble/nfs #:FHSIZE #:fhandle #:make-fhandle)
+  (:import-from :nimble/rpc #:handler))
 
-(in-package :gone/mount)
+(in-package :nimble/mount)
 
 
 

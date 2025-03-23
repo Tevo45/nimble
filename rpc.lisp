@@ -1,11 +1,11 @@
 ;;;;
 
-(defpackage :gone/rpc
+(defpackage :nimble/rpc
   (:export #:handler)
-  (:use :gone/prelude)
-  (:import-from :gone/logging #:verbose))
+  (:use :nimble/prelude)
+  (:import-from :nimble/logging #:verbose))
 
-(in-package :gone/rpc)
+(in-package :nimble/rpc)
 
 
 

@@ -1,20 +1,20 @@
 ;;;;
 
-(defpackage :gone/server
+(defpackage :nimble/server
   (:export #:main)
-  (:use :gone/prelude)
-  (:import-from :gone/nfs)
-  (:import-from :gone/mount)
-  (:import-from :gone/exports #:export-tree)
-  (:import-from :gone/native #:make-native-node)
-  (:import-from :gone/logging #:*verbose* #:verbose)
+  (:use :nimble/prelude)
+  (:import-from :nimble/nfs)
+  (:import-from :nimble/mount)
+  (:import-from :nimble/exports #:export-tree)
+  (:import-from :nimble/native #:make-native-node)
+  (:import-from :nimble/logging #:*verbose* #:verbose)
   (:import-from :adopt)
   (:import-from :trivial-indent)
   (:import-from :bordeaux-threads)
   (:import-from :uiop)
   (:import-from :with-user-abort #:with-user-abort #:user-abort))
 
-(in-package :gone/server)
+(in-package :nimble/server)
 
 
 
@@ -24,7 +24,7 @@
 
 (defparameter *ui*
   (adopt:make-interface
-   :name "gone"
+   :name "nimble"
    :summary "serve files over the NFSv2 protocol"
    :usage "[OPTIONS] [EXPORT DIRECTORY]..."
    :help "Sorry."
@@ -68,7 +68,7 @@
                          (string-trim #(#\Newline))
                          (concat "commit "))
                     "somewhere, hopefully")))
-    (format t "Good enOugh NFS Exporter, built from ~a~%" commit)))
+    (format t "The nimble NFSv2 exporter, built from ~a~%" commit)))
 
 (defun run (exports &key (verbose t))
   (let* ((*verbose* verbose)
@@ -102,4 +102,4 @@
       (adopt:exit 1))))
 
 (defun build ()
-  (asdf:make :gone))
+  (asdf:make :nimble))

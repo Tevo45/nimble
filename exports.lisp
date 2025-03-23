@@ -1,13 +1,13 @@
 ;;;;
 
-(defpackage :gone/exports
+(defpackage :nimble/exports
   (:export #:export-tree #:path->export #:id->export #:exported-paths #:export-id
            #:export-base #:intern-node #:no-such-export #:delete-export
            #:no-such-file #:lookup-file-id)
-  (:use :gone/prelude)
-  (:import-from :gone/share #:node #:node-key #:ensure-valid))
+  (:use :nimble/prelude)
+  (:import-from :nimble/share #:node #:node-key #:ensure-valid))
 
-(in-package :gone/exports)
+(in-package :nimble/exports)
 
 
 
