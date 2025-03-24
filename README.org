@@ -50,8 +50,3 @@ Nimble has not been tested extensively. It has worked fairly well on it's task o
 If you believe you have found a bug, please [[https://todo.sr.ht/~tevo/nimble][let us know]]. We don't bite, but the bugs might.
 
 [fn:1] in fact, please don't use NFSv2 in security-sensitive contexts at all.
-
-* Future work
-- Coexistence with Linux's mountd
-- Windows compatibility
-- Attribute virtualization
