@@ -66,9 +66,10 @@ If an RPC portmapper is detected to be running, Nimble attempts to register it's
 
 (defun version ()
   (let ((commit #.(if-let (file (or *compile-file-truename* *load-truename*))
-                    (~>> (uiop:run-program '("git" "rev-parse" "HEAD") :output :string)
-                         (string-trim #(#\Newline))
-                         (concat "commit "))
+                    (ignore-errors
+                      (~>> (uiop:run-program '("git" "rev-parse" "HEAD") :output :string)
+                           (string-trim #(#\Newline))
+                           (concat "commit ")))
                     "somewhere, hopefully")))
     (format t "The nimble NFSv2 exporter, built from ~a~%" commit)))
 
